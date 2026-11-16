@@ -17,6 +17,8 @@ let
         # xdg-desktop-portal and the Hyprland backend as user services, so neither
         # portal package needs to be propagated through Unisic's closure.
         propagatedBuildInputs = [ ];
+        # The wheel test samples a frame timer after 24 ms. Avoid GUI test contention.
+        enableParallelChecking = false;
       });
   wallpaperSvg = pkgs.fetchurl {
     url = "https://raw.githubusercontent.com/NixOS/nixos-artwork/4ad062cee62116f6055e2876e9638e7bb399d219/logo/nix-snowflake-colours.svg";
