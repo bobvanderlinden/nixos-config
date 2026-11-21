@@ -6,6 +6,7 @@
 }:
 {
   networking.hostName = "nac54003";
+  networking.wireguardNmProfile.address = "10.100.0.13";
 
   boot.initrd.availableKernelModules = [
     "nvme"

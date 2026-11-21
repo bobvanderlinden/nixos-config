@@ -66,6 +66,7 @@
     ];
   };
   networking.hostName = "nac44250";
+  networking.wireguardNmProfile.address = "10.100.0.11";
 
   # Preserve the existing hibernation setup for this laptop only.
   boot.resumeDevice = "/dev/disk/by-uuid/4d13ef58-33bb-4e0f-95ea-dcfec3371911";

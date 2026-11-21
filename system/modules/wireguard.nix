@@ -5,7 +5,17 @@
   ...
 }:
 {
-  options.networking.wireguardNmProfile.enable = lib.mkEnableOption "NetworkManager WireGuard profile";
+  options.networking.wireguardNmProfile = {
+    enable = lib.mkEnableOption "NetworkManager WireGuard profile";
+    address = lib.mkOption {
+      type = lib.types.str;
+      example = "10.100.0.11";
+      description = ''
+        VPN address of this host. It must match the allowedIPs entry of this
+        host's peer on the WireGuard server.
+      '';
+    };
+  };
 
   config = lib.mkIf config.networking.wireguardNmProfile.enable {
     # Create an env file for NetworkManager-ensure-profiles to inject the WireGuard
@@ -47,7 +57,7 @@
         };
         ipv4 = {
           method = "manual";
-          addresses = "10.100.0.11/24";
+          addresses = "${config.networking.wireguardNmProfile.address}/24";
           # Route only *.home.bobvanderlinden.nl queries through VPN DNS.
           dns = "10.100.0.1;";
           dns-search = "~home.bobvanderlinden.nl;";
