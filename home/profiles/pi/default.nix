@@ -164,7 +164,6 @@ in
       packages = [
         "npm:@earendil-works/pi-coding-agent@1.4.0"
         "${pkgs.pi-subagents}/lib/node_modules/pi-subagents"
-        "npm:pi-background-tasks@2.6.10"
         "npm:pi-web-access@0.37.0"
         "npm:@ayulab/pi-rewind"
         "npm:@ygncode/pi-web@0.0.1-beta.38"
