@@ -11,7 +11,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 // Ancestor configs are explicitly trusted by installing this user extension.
 // They can start processes and evaluate command-backed credentials, just like
 // the current directory's config. Pi still owns that config and user settings.
-export default function (pi: ExtensionAPI) {
+export function registerAncestorServers(pi: ExtensionAPI) {
   const registeredNames = new Set<string>()
 
   pi.on("session_start", (_event, context) => {
@@ -20,7 +20,7 @@ export default function (pi: ExtensionAPI) {
 
     const report = (message: string) => {
       if (context.hasUI) context.ui.notify(message, "warning")
-      else console.error(`[parent-mcp] ${message}`)
+      else console.error(`[mcp] ${message}`)
     }
 
     const directories: string[] = []

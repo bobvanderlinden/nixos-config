@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-const source = readFileSync("home/profiles/pi/extensions/parent-mcp.ts", "utf8");
+const source = readFileSync("home/profiles/pi/extensions/mcp/ancestors.ts", "utf8");
 const javascript = stripTypeScriptTypes(source);
-const { default: register } = await import(`data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`);
+const { registerAncestorServers } = await import(`data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`);
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "pi-parent-mcp-"));
@@ -18,7 +18,7 @@ function fixture() {
   const servers = new Map();
   const warnings = [];
   const removed = [];
-  register({
+  registerAncestorServers({
     on: (name, handler) => handlers.set(name, handler),
     registerMcpServer: (name, config) => {
       if (!config.url && !config.command) throw new Error("Missing transport");

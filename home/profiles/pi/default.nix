@@ -94,16 +94,6 @@ in
       };
     };
 
-    mcp = {
-      enable = false;
-      mcpServers = {
-        slite = {
-          url = "https://api.slite.com/mcp";
-          lifecycle = "lazy";
-          auth = "oauth";
-        };
-      };
-    };
     extraPackages = [
       pkgs.python3
       pkgs.nodejs
@@ -128,6 +118,8 @@ in
       defaultModel = "gpt-6.1-sol";
       defaultThinkingLevel = "medium";
       defaultTools = [ "+codemode" ];
+      # The local mcp extension replaces the built-in MCP integration.
+      extensions = [ "-builtin:mcp" ];
       npmCommand = [ "${pkgs.nodejs}/bin/npm" ];
       packages = [
         "npm:@earendil-works/pi-coding-agent@1.4.0"
