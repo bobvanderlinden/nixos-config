@@ -707,7 +707,7 @@ in
           t = "tag";
           bl = "blame -w -C -C -C";
           l = "log --graph --pretty='%Cred%h%Creset - %C(bold blue)<%an>%Creset %s%C(yellow)%d%Creset %Cgreen(%cr)' --abbrev-commit --date=relative";
-          fixup = "commit --fixup";
+          fixup = ''!f() { commit=$(git rev-parse "$1") && git commit --fixup="$commit" && git rebase --autosquash --autostash "$commit~"; }; f'';
           pr-init = ''
             !git fetch upstream HEAD && git checkout upstream/HEAD -b $1
           '';
