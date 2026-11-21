@@ -65,6 +65,15 @@ test("parent completion still sends a desktop notification and plays the coin so
   assert.equal(state.effects[1][1], "hypr-notify");
 });
 
+for (const mode of ["rpc", "json", "print", undefined]) {
+  test(`${mode} completion does not send desktop notifications or play sounds`, async () => {
+    const state = fixture("notify", false);
+    state.context.mode = mode;
+    await state.handlers.get("agent_settled")({}, state.context);
+    assert.deepEqual(state.effects, []);
+  });
+}
+
 test("subagents keep their status tool without publishing to Quickshell or changing the terminal title", async () => {
   const state = fixture("session-status", true);
   await state.handlers.get("session_start")({}, state.context);
