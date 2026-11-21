@@ -179,6 +179,7 @@
         packages
         // {
           pi = final.pi-bolt;
+          unisic = inputs.unisic.packages.${final.stdenv.hostPlatform.system}.unisic;
           scrolloverview = final.callPackage ./packages/scrolloverview/package.nix {
             src = inputs.scrolloverview;
           };
@@ -217,6 +218,27 @@
           #     })
           #   ];
           # });
+
+          unisic = prev.unisic.overrideAttrs (_previousAttrs: {
+            # Portal services and the Hyprland backend are configured by NixOS.
+            propagatedBuildInputs = [ ];
+            # The wheel test samples a frame timer after 24 ms. Avoid GUI test contention.
+            enableParallelChecking = false;
+          });
+
+          bitwarden-desktop = final.symlinkJoin {
+            name = "bitwarden-with-hibernation";
+            paths = [ prev.bitwarden-desktop ];
+            nativeBuildInputs = [ final.makeWrapper ];
+            postBuild = ''
+              # memfd_secret disables Linux hibernation. LUKS protects the hibernation
+              # image, so use mlock instead. https://github.com/bitwarden/clients/issues/21661
+              rm "$out/bin/bitwarden"
+              makeWrapper ${final.lib.getExe prev.bitwarden-desktop} "$out/bin/bitwarden" \
+                --set SECURE_KEY_CONTAINER_BACKEND mlock
+            '';
+            inherit (prev.bitwarden-desktop) meta;
+          };
 
           # Portal 1.5.0 needs EGL and libsystemd through hyprtoolkit and sdbus-c++.
           xdg-desktop-portal-hyprland = prev.xdg-desktop-portal-hyprland.overrideAttrs (oldAttrs: {

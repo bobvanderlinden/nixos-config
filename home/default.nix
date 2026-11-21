@@ -2,7 +2,6 @@
   pkgs,
   config,
   lib,
-  inputs,
   collectNixModules,
   ...
 }:
@@ -10,16 +9,6 @@ let
   inherit (lib) mapAttrsToList;
 
   backgroundColor = "1a1b26";
-  unisic =
-    inputs.unisic.packages.${pkgs.stdenv.hostPlatform.system}.unisic.overrideAttrs
-      (previousAttrs: {
-        # Unisic uses the portal API over D-Bus. This configuration already starts
-        # xdg-desktop-portal and the Hyprland backend as user services, so neither
-        # portal package needs to be propagated through Unisic's closure.
-        propagatedBuildInputs = [ ];
-        # The wheel test samples a frame timer after 24 ms. Avoid GUI test contention.
-        enableParallelChecking = false;
-      });
   wallpaperSvg = pkgs.fetchurl {
     url = "https://raw.githubusercontent.com/NixOS/nixos-artwork/4ad062cee62116f6055e2876e9638e7bb399d219/logo/nix-snowflake-colours.svg";
     hash = "sha256-43taHBHoFJbp1GrwSQiVGtprq6pBbWcKquSTTM6RLrI=";
@@ -32,19 +21,6 @@ let
     code "$@" > /dev/null 2>&1 &
     disown
   '';
-
-  bitwarden = pkgs.symlinkJoin {
-    name = "bitwarden-with-hibernation";
-    paths = [ pkgs.bitwarden-desktop ];
-    nativeBuildInputs = [ pkgs.makeWrapper ];
-    postBuild = ''
-      # memfd_secret disables Linux hibernation. LUKS protects the hibernation
-      # image, so use mlock instead. https://github.com/bitwarden/clients/issues/21661
-      rm "$out/bin/bitwarden"
-      makeWrapper ${lib.getExe pkgs.bitwarden-desktop} "$out/bin/bitwarden" \
-        --set SECURE_KEY_CONTAINER_BACKEND mlock
-    '';
-  };
 
   terminal = pkgs.writeShellScriptBin "terminal" ''
     window_class="com.mitchellh.ghostty.w$$_r''${RANDOM}"
@@ -230,7 +206,7 @@ in
       hypr-notify
 
       # Security & Privacy
-      bitwarden
+      bitwarden-desktop
       bitwarden-cli
       # bitwarden-cli-bio
       keepassxc
@@ -593,7 +569,7 @@ in
         ConditionEnvironment = "WAYLAND_DISPLAY";
       };
       Service = {
-        ExecStart = "${lib.getExe unisic} --tray-only";
+        ExecStart = "${lib.getExe pkgs.unisic} --tray-only";
         Restart = "on-failure";
         Slice = "session.slice";
       };
