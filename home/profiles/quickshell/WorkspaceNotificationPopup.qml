@@ -38,38 +38,50 @@ PopupWindow {
         border.color: root.notification?.urgency === 2 ? "#ff5555" : "#44475a"
         border.width: 1
 
-        RowLayout {
+        ColumnLayout {
             id: content
             anchors {
-                fill: parent
+                left: parent.left
+                right: parent.right
+                top: parent.top
                 margins: 8
             }
             spacing: 6
 
-            Text {
+            RowLayout {
                 Layout.fillWidth: true
-                text: (root.notification?.body ?? "").trim() !== ""
-                    ? root.notification.body
-                    : (root.notification?.summary ?? "")
-                color: "#cdd6f4"
-                font.pixelSize: 12
-                wrapMode: Text.WordWrap
-                maximumLineCount: 4
-                elide: Text.ElideRight
-                textFormat: Text.StyledText
+                spacing: 6
+
+                Text {
+                    Layout.fillWidth: true
+                    text: (root.notification?.body ?? "").trim() !== ""
+                        ? root.notification.body
+                        : (root.notification?.summary ?? "")
+                    color: "#cdd6f4"
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
+                    textFormat: Text.StyledText
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignTop
+                    text: "✕"
+                    color: "#6272a4"
+                    font.pixelSize: 11
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: if (root.notification) root.notification.dismiss()
+                    }
+                }
             }
 
-            Text {
-                Layout.alignment: Qt.AlignTop
-                text: "✕"
-                color: "#6272a4"
-                font.pixelSize: 11
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.notification.dismiss()
-                }
+            NotificationActions {
+                Layout.fillWidth: true
+                notification: root.notification
             }
         }
 

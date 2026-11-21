@@ -13,6 +13,7 @@ const existingServices = execFileSync('busctl', ['--user', '--no-pager', 'list']
 assert.ok(!existingServices.includes('org.freedesktop.Notifications'), 'Notification service already exists; use a private bus');
 const directory = mkdtempSync(join(tmpdir(), 'notification-ownership-'));
 copyFileSync('home/profiles/quickshell/NotificationService.qml', join(directory, 'NotificationService.qml'));
+copyFileSync('home/profiles/quickshell/NotificationActions.qml', join(directory, 'NotificationActions.qml'));
 writeFileSync(join(directory, 'shell.qml'), `
 import Quickshell
 import Quickshell.Io
@@ -21,9 +22,33 @@ ShellRoot {
     id: root
     property var service: NotificationService
     property var held: null
+    FloatingWindow {
+        visible: true
+        implicitWidth: 344
+        implicitHeight: 200
+        NotificationActions {
+            id: answerButtons
+            width: parent.width
+            notification: NotificationService.notifications[0] ?? null
+        }
+    }
+    function findItem(parent, name) {
+        if (parent.objectName === name) return parent;
+        for (const child of parent.children ?? []) {
+            const found = findItem(child, name);
+            if (found) return found;
+        }
+        return null;
+    }
     IpcHandler {
         target: "test"
         function count(): string { return String(NotificationService.notifications.length); }
+        function actions(): string {
+            return JSON.stringify({ labels: answerButtons.labeledActions.map(action => action.text),
+                height: answerButtons.implicitHeight,
+                widths: answerButtons.children.filter(child => child.objectName.startsWith("notification-action-")).map(child => child.width) });
+        }
+        function answerNo(): void { root.findItem(answerButtons, "notification-action-click-no").clicked(null); }
         function hold(): void {
             root.held = NotificationService.notifications[0];
             root.held.retainView();
@@ -39,6 +64,7 @@ ShellRoot {
 }
 `);
 let logs = '';
+const helpers = [];
 const child = spawn('quickshell', ['--path', directory, '--no-color'], {
     env: { ...process.env, QT_QPA_PLATFORM: 'offscreen', WAYLAND_DISPLAY: '', DISPLAY: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -110,6 +136,33 @@ try {
     call('dismissTwice');
     call('release');
 
+    const helper = spawn('hypr-notify', ['--window-address', '', '--print-action',
+        '--action', 'yes', 'Yes', '--action', 'no', 'No',
+        '--action', 'decline', 'Decline request', '--action', 'cancel', 'Cancel',
+        'MCP action test', 'Choose an answer'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    helpers.push(helper);
+    let answerOutput = '';
+    let helperErrors = '';
+    helper.stdout.on('data', output => { answerOutput += output; });
+    helper.stderr.on('data', output => { helperErrors += output; });
+    const helperFinished = new Promise(resolve => helper.once('close', resolve));
+    await waitCount(1);
+    const buttons = JSON.parse(call('actions'));
+    assert.deepEqual(buttons.labels, ['Yes', 'No', 'Decline request', 'Cancel']);
+    assert.ok(buttons.height >= 26, JSON.stringify(buttons));
+    assert.equal(buttons.widths.length, 4);
+    assert.ok(buttons.widths.every(width => width > 0 && width <= 344));
+    call('answerNo');
+    let timeout;
+    try {
+        await Promise.race([helperFinished, new Promise((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('Answer button did not return an action')), 3000);
+        })]);
+    } finally { clearTimeout(timeout); }
+    assert.equal(helper.exitCode, 0, helperErrors);
+    assert.equal(answerOutput.trim(), 'no', 'rendered button returns its D-Bus action key');
+    await waitCount(0);
+
     const original = notify({ timeout: 1500 });
     await waitCount(1);
     call('hold');
@@ -148,11 +201,14 @@ try {
     assert.match(readFileSync('home/profiles/quickshell/NotificationService.qml', 'utf8'), /keepOnReload: false/);
     assert.ok(!popup.includes('onTriggered: if (notification) notification.dismiss()'));
     assert.ok(!workspace.includes('Timer {'));
+    assert.match(popup, /NotificationActions\s*\{/);
+    assert.match(workspace, /NotificationActions\s*\{/);
     console.log('Notification ownership tests passed');
 } catch (error) {
     console.error(logs);
     throw error;
 } finally {
+    for (const helper of helpers) if (helper.exitCode === null) helper.kill('SIGKILL');
     child.kill('SIGTERM');
     await new Promise(resolve => child.exitCode !== null ? resolve() : child.once('exit', resolve));
     rmSync(directory, { recursive: true, force: true });

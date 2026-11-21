@@ -230,52 +230,9 @@ PanelWindow {
                         visible: notification && (notification.body ?? "") !== ""
                     }
 
-                        // Action buttons — only shown for actions with a non-empty label.
-                    Flow {
+                    NotificationActions {
                         Layout.fillWidth: true
-                        spacing: 6
-                        visible: notification && notification.actions
-                            && notification.actions.some(a => (a.text ?? "").trim() !== "")
-
-                        Repeater {
-                            model: notification ? notification.actions : []
-
-                            Rectangle {
-                                required property var modelData
-                                readonly property var action: modelData
-
-                                // Hide actions with empty labels (e.g. the bare "default" click action).
-                                visible: (action.text ?? "").trim() !== ""
-                                implicitWidth: visible ? actionLabel.implicitWidth + 20 : 0
-                                implicitHeight: visible ? 26 : 0
-                                radius: 6
-                                color: actionArea.containsMouse ? "#44475a" : "#313244"
-                                border.color: "#6272a4"
-                                border.width: 1
-
-                                Text {
-                                    id: actionLabel
-                                    anchors.centerIn: parent
-                                    text: action.text ?? ""
-                                    color: "#f8f8f2"
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                }
-
-                                MouseArea {
-                                    id: actionArea
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        if (toastItem.notification)
-                                            toastItem.notification.invokeAction(action.identifier);
-                                    }
-                                }
-
-                                Behavior on color { ColorAnimation { duration: 120 } }
-                            }
-                        }
+                        notification: toastItem.notification
                     }
                 }
 
