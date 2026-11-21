@@ -1,7 +1,7 @@
 // Run with: node --test tests/pi-direnv.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,45 @@ const javascript = stripTypeScriptTypes(source).replace(
   "const Type = { Object: () => ({}) }",
 );
 const { default: register } = await import(`data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`);
+
+for (const childHasEnvrc of [false, true]) {
+  test(`replaces inherited parent direnv environment, child .envrc=${childHasEnvrc}`, async () => {
+    const directory = mkdtempSync(join(tmpdir(), "pi-direnv-inheritance-"));
+    const previousEnvironment = { ...process.env };
+    const parent = join(directory, "parent");
+    const child = join(directory, "child");
+    const handlers = new Map();
+    try {
+      mkdirSync(parent);
+      mkdirSync(child);
+      process.env.DIRENV_CONFIG = join(directory, "direnv-config");
+      for (const key of Object.keys(process.env)) {
+        if (key.startsWith("DIRENV_") && key !== "DIRENV_CONFIG") delete process.env[key];
+      }
+      writeFileSync(join(parent, ".envrc"), "export PI_PARENT_ONLY=parent\nexport PI_SHARED_VALUE=parent\n");
+      execFileSync("direnv", ["allow", parent]);
+      const parentDiff = JSON.parse(execFileSync("direnv", ["export", "json"], { cwd: parent, encoding: "utf8" }));
+      for (const [key, value] of Object.entries(parentDiff)) {
+        if (value === null) delete process.env[key];
+        else process.env[key] = value;
+      }
+      process.env.HYPR_TEST_SESSION = "preserved";
+      if (childHasEnvrc) writeFileSync(join(child, ".envrc"), "export PI_SHARED_VALUE=child\n");
+      register({ on: (name, handler) => handlers.set(name, handler), registerTool: () => {} });
+      await handlers.get("session_start")({}, { cwd: child, hasUI: false });
+      assert.equal(process.env.PI_PARENT_ONLY, undefined);
+      assert.equal(process.env.PI_SHARED_VALUE, childHasEnvrc ? "child" : undefined);
+      assert.equal(process.env.HYPR_TEST_SESSION, "preserved");
+      await handlers.get("session_shutdown")({});
+    } finally {
+      for (const key of Object.keys(process.env)) {
+        if (!(key in previousEnvironment)) delete process.env[key];
+      }
+      Object.assign(process.env, previousEnvironment);
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}
 
 for (const scenario of ["loaded", "sandbox-path", "failed", "absent"]) {
   test(`headless child direnv: ${scenario}`, async () => {

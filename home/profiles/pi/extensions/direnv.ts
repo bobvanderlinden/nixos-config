@@ -140,8 +140,8 @@ function findEnvrc(startDir: string, stopAt: string | null): string | null {
   return null
 }
 
-async function exportDirenv(envrcPath: string, signal?: AbortSignal): Promise<ExportResult> {
-  const envrcDir = dirname(envrcPath)
+async function exportDirenv(envrcPath: string | null, signal?: AbortSignal, cwd = process.cwd()): Promise<ExportResult> {
+  const envrcDir = envrcPath ? dirname(envrcPath) : cwd
   let autoAllowed = false
 
   while (true) {
@@ -166,7 +166,7 @@ async function exportDirenv(envrcPath: string, signal?: AbortSignal): Promise<Ex
       return { envDiff: parsed, envrcPath, autoAllowed, failed: false }
     }
 
-    if (autoAllowed || !exportResult.stderr.includes("is blocked")) {
+    if (!envrcPath || autoAllowed || !exportResult.stderr.includes("is blocked")) {
       return { envDiff: null, envrcPath, autoAllowed, failed: true }
     }
 
@@ -196,11 +196,12 @@ async function syncDirenv(
       const gitRoot = await findGitRoot(cwd, signal)
       const envrcPath = findEnvrc(cwd, gitRoot)
 
-      if (!envrcPath) {
+      if (!envrcPath && !process.env.DIRENV_DIFF) {
         return { envDiff: null, envrcPath: null, autoAllowed: false, failed: false }
       }
 
-      const result = await exportDirenv(envrcPath, signal)
+      // Even without a child .envrc, direnv must undo an inherited parent shell.
+      const result = await exportDirenv(envrcPath, signal, cwd)
       if (result.envDiff) {
         applyEnvDiff(result.envDiff, originalEnvironment)
       }
