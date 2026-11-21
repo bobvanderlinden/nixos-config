@@ -9,6 +9,7 @@ builds) that finish while you have switched to another window.
 ```
 hypr-notify [--app-name NAME] [--bell] [--replace-id ID]
             [--window-address ADDRESS] [--verbose]
+            [--action KEY LABEL] [--print-action] [--close-on-stdin]
             SUMMARY [BODY]
 ```
 
@@ -24,6 +25,23 @@ such as Ghostty respond to this by marking their window as
 [urgent](https://wiki.hyprland.org/Configuring/Variables/#misc) in Hyprland,
 which causes the window and its workspace to grab visual attention (e.g. a
 highlight in the taskbar or workspace indicator).
+
+## Answer buttons and cancellation
+
+Repeat `--action KEY LABEL` to add buttons. With `--print-action`, the helper
+writes the selected key to stdout before exiting. Clicking the notification body
+returns `default` and focuses the terminal. Answer buttons do not change focus.
+Dismissing or externally closing a notification returns no key.
+
+Use `--close-on-stdin` when another process owns the question. The caller keeps a
+pipe to the helper's stdin open, then closes it when the question is answered or
+cancelled elsewhere. The helper closes the notification before exiting. If
+cancellation arrives while the notification is being created, the helper waits
+for its ID and then closes it. SIGTERM and SIGINT also close the notification.
+
+```sh
+hypr-notify --action yes Yes --action no No --print-action "Continue?"
+```
 
 ## `HYPR_WINDOW_ADDRESS`
 

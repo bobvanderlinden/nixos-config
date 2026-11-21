@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import enum
 import os
+import signal
 import subprocess
 import sys
 
@@ -36,6 +37,7 @@ async def send_notification(
     summary: str,
     body: str,
     window_address: str,
+    actions: list[str] | None = None,
 ) -> int:
     """Send a notification and return its ID."""
     reply = await bus.call(
@@ -51,7 +53,7 @@ async def send_notification(
                 "",  # app_icon
                 summary,
                 body,
-                ["default", ""],  # actions: [key, label, ...] — empty label = no visible button
+                ["default", "", *(actions or [])],
                 (
                     {"x-hyprland-window-address": Variant("s", window_address)}
                     if window_address
@@ -115,6 +117,18 @@ async def watch_hyprland_focus(
     return WindowEvent.CLOSED
 
 
+async def watch_stdin_close() -> None:
+    """Wait for the caller to close its pipe without blocking the event loop."""
+    reader = asyncio.StreamReader()
+    transport, _ = await asyncio.get_running_loop().connect_read_pipe(
+        lambda: asyncio.StreamReaderProtocol(reader), sys.stdin
+    )
+    try:
+        await reader.read()
+    finally:
+        transport.close()
+
+
 async def _main() -> None:
     parser = argparse.ArgumentParser(description="Send a Hyprland-aware notification")
     parser.add_argument("--app-name", default="hypr-notify")
@@ -128,9 +142,24 @@ async def _main() -> None:
     parser.add_argument(
         "--verbose", action="store_true", help="Print diagnostic output to stderr"
     )
+    parser.add_argument(
+        "--action", nargs=2, action="append", default=[], metavar=("KEY", "LABEL"),
+        help="Add an answer button (repeatable)",
+    )
+    parser.add_argument(
+        "--print-action", action="store_true",
+        help="Print the selected action key to stdout",
+    )
+    parser.add_argument(
+        "--close-on-stdin", action="store_true",
+        help="Close the notification when the caller closes stdin",
+    )
     parser.add_argument("summary")
     parser.add_argument("body", nargs="?", default="")
     args = parser.parse_args()
+    action_keys = [key for key, _label in args.action]
+    if "default" in action_keys or len(set(action_keys)) != len(action_keys):
+        parser.error("Action keys must be unique and cannot be 'default'")
 
     window_address = args.window_address.removeprefix("0x")
 
@@ -162,32 +191,23 @@ async def _main() -> None:
             close_event.set()
             action_event.set()  # unblock waiter if closed without action
 
-    # We need notification_id before we can filter signals, but signals may arrive
-    # before we set it. Use a placeholder and filter in the handlers.
+    # A daemon can emit a signal before its Notify reply reaches us.
     notification_id: int = 0
+    pending_signals: list[Message] = []
 
-    bus.add_message_handler(
-        lambda msg: (
-            on_action_invoked(*msg.body)
-            if (
-                msg.message_type == MessageType.SIGNAL
-                and msg.member == "ActionInvoked"
-                and msg.interface == NOTIFICATIONS_IFACE
-            )
-            else None
-        )
-    )
-    bus.add_message_handler(
-        lambda msg: (
-            on_notification_closed(*msg.body)
-            if (
-                msg.message_type == MessageType.SIGNAL
-                and msg.member == "NotificationClosed"
-                and msg.interface == NOTIFICATIONS_IFACE
-            )
-            else None
-        )
-    )
+    def handle_message(message: Message) -> None:
+        if message.message_type != MessageType.SIGNAL or message.interface != NOTIFICATIONS_IFACE:
+            return
+        if message.member not in ("ActionInvoked", "NotificationClosed"):
+            return
+        if not notification_id:
+            pending_signals.append(message)
+        elif message.member == "ActionInvoked":
+            on_action_invoked(*message.body)
+        else:
+            on_notification_closed(*message.body)
+
+    bus.add_message_handler(handle_message)
 
     # Subscribe to signals from the notifications service.
     await bus.call(
@@ -205,53 +225,56 @@ async def _main() -> None:
         )
     )
 
-    notification_id = await send_notification(
-        bus,
-        app_name=args.app_name,
-        replaces_id=args.replace_id,
-        summary=args.summary,
-        body=args.body,
-        window_address=window_address,
-    )
+    stopped = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for termination_signal in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(termination_signal, stopped.set)
 
-    if args.verbose:
-        print(f"Sent notification with id {notification_id}", file=sys.stderr)
+    async def stdin_watcher() -> None:
+        await watch_stdin_close()
+        stopped.set()
 
-    # Run the window-focus watcher and the action waiter concurrently.
-    # Either can cause the notification to close; when one finishes, cancel the other.
-    async def focus_watcher() -> None:
-        if not window_address:
-            return
-        window_event = await watch_hyprland_focus(window_address, verbose=args.verbose)
+    tasks = []
+    if args.close_on_stdin:
+        tasks.append(asyncio.create_task(stdin_watcher()))
+    try:
+        # Do not cancel Notify on EOF: first obtain its ID, then close it.
+        notification_id = await send_notification(
+            bus,
+            app_name=args.app_name,
+            replaces_id=args.replace_id,
+            summary=args.summary,
+            body=args.body,
+            window_address=window_address,
+            actions=[item for pair in args.action for item in pair],
+        )
+        for message in pending_signals:
+            handle_message(message)
+        pending_signals.clear()
         if args.verbose:
-            print(
-                f"Window event: {window_event.value}, closing notification",
-                file=sys.stderr,
-            )
-        await close_notification(bus, notification_id)
+            print(f"Sent notification with id {notification_id}", file=sys.stderr)
 
-    focus_task = asyncio.create_task(focus_watcher())
-    action_task = asyncio.create_task(action_event.wait())
+        tasks.extend([
+            asyncio.create_task(action_event.wait()),
+            asyncio.create_task(stopped.wait()),
+        ])
+        if window_address:
+            tasks.append(asyncio.create_task(watch_hyprland_focus(window_address, verbose=args.verbose)))
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if notification_id and not close_event.is_set():
+            await close_notification(bus, notification_id)
+        bus.disconnect()
+        for termination_signal in (signal.SIGTERM, signal.SIGINT):
+            loop.remove_signal_handler(termination_signal)
 
-    done, pending = await asyncio.wait(
-        [focus_task, action_task],
-        return_when=asyncio.FIRST_COMPLETED,
-    )
+    if invoked_action and args.print_action:
+        print(invoked_action[0], flush=True)
 
-    for task in pending:
-        task.cancel()
-    await asyncio.gather(*pending, return_exceptions=True)
-
-    # If an action was invoked, close the notification explicitly.
-    # Some notification servers do not auto-close on action invocation.
-    if invoked_action and not close_event.is_set():
-        if args.verbose:
-            print("Action invoked, closing notification", file=sys.stderr)
-        await close_notification(bus, notification_id)
-
-    # Some notification daemons emit ActionInvoked for a body click, while others
-    # only emit NotificationClosed(reason=2). Treat both as activation so clicking
-    # the notification reliably focuses the originating window.
+    # Answer buttons do not steal focus from the current window.
     action_invoked = bool(invoked_action and invoked_action[0] == "default")
     should_focus_window = action_invoked or closed_by_user
     if should_focus_window and window_address:
@@ -265,8 +288,6 @@ async def _main() -> None:
             ],
             check=False,
         )
-
-    bus.disconnect()
 
 
 def main() -> None:
