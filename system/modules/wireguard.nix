@@ -18,6 +18,8 @@
   };
 
   config = lib.mkIf config.networking.wireguardNmProfile.enable {
+    networking.firewall.interfaces.wg0.allowedTCPPorts = [ 3773 ];
+
     # Create an env file for NetworkManager-ensure-profiles to inject the WireGuard
     # private key into the connection profile. The key lives at /etc/wireguard/private.key
     # (mode 600, root-owned) and is not stored in the Nix store.

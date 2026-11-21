@@ -121,6 +121,7 @@ in
     ./profiles/wl-kbptr
     ./profiles/pi
     ./profiles/voice-transcription.nix
+    ./profiles/t3code.nix
   ];
   config = {
     # UWSM owns the graphical session targets and Hyprland lifecycle.
