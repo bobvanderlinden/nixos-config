@@ -7,28 +7,6 @@
 }:
 let
   piConfigDir = config.programs.pi-coding-agent.configDir;
-  subagentWorktreeSetup = pkgs.writeShellApplication {
-    name = "pi-subagent-worktree-setup";
-    runtimeInputs = [
-      pkgs.jq
-      pkgs.worktree
-    ];
-    text = ''
-      repository_root="$(jq --raw-output --exit-status '.repoRoot')"
-      worktree --prepare "$repository_root" "$PWD"
-    '';
-  };
-
-  extensionFiles = lib.filterAttrs (
-    name: type: (type == "regular" && lib.hasSuffix ".ts" name) || type == "directory"
-  ) (builtins.readDir ./extensions);
-  extensionFileLinks = lib.mapAttrs' (
-    name: _:
-    lib.nameValuePair "${piConfigDir}/extensions/${name}" {
-      source = impurity.link (./extensions + "/${name}");
-    }
-  ) extensionFiles;
-
   skillFiles = lib.filterAttrs (
     name: type: (type == "regular" && lib.hasSuffix ".md" name) || type == "directory"
   ) (builtins.readDir ./skills);
@@ -73,15 +51,15 @@ let
   };
 in
 {
-  home.file =
-    extensionFileLinks
-    // skillFileLinks
-    // {
-      "${piConfigDir}/models.json" = {
-        force = true;
-        text = builtins.toJSON piModels;
-      };
+  home.file = skillFileLinks // {
+    "${piConfigDir}/extensions" = {
+      source = impurity.link ./extensions;
     };
+    "${piConfigDir}/models.json" = {
+      force = true;
+      text = builtins.toJSON piModels;
+    };
+  };
 
   imports = [
     ./lsp.nix
@@ -126,15 +104,6 @@ in
         };
       };
     };
-    subagent.settings = {
-      # Our patched native allocator calls worktree for paths and creation.
-      # Pi-subagents still owns handoff artifacts and cleanup.
-      # Callers can use worktree:false for shared-checkout inspection.
-      worktree = true;
-      worktreeProvider = "native";
-      scheduledRuns.storeRoot = "~/.local/share/pi/subagents/schedules";
-      worktreeSetupHook = "${subagentWorktreeSetup}/bin/pi-subagent-worktree-setup";
-    };
     extraPackages = [
       pkgs.python3
       pkgs.nodejs
@@ -160,10 +129,8 @@ in
       defaultThinkingLevel = "medium";
       defaultTools = [ "+codemode" ];
       npmCommand = [ "${pkgs.nodejs}/bin/npm" ];
-      subagents.defaultSubagentOnlyExtensions = [ "${piConfigDir}/extensions/direnv.ts" ];
       packages = [
         "npm:@earendil-works/pi-coding-agent@1.4.0"
-        "${pkgs.pi-subagents}/lib/node_modules/pi-subagents"
         "npm:pi-web-access@0.37.0"
         "npm:@ayulab/pi-rewind"
         "npm:@ygncode/pi-web@0.0.1-beta.38"

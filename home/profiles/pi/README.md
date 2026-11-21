@@ -72,16 +72,20 @@ Test with `node --test tests/pi-parent-mcp.test.mjs`.
 `pi`, the direnv extension loads the environment at session startup. Other
 commands passed to `agent-worktree` still run through `direnv exec`.
 
-Pi-subagents calls `worktree` for managed worktree paths and creation. The
-pinned local package in `packages/pi-subagents` patches its native allocator;
-Pi-subagents still owns handoff records and cleanup. Children start at the
-parent's `HEAD` without fetching upstream or copying staged changes. A clean
-source checkout is required. Use `worktree: false` explicitly for a child that
-needs the current checkout, such as a review of uncommitted changes.
+The local [subagents extension](extensions/subagents/README.md) runs detached Pi
+processes with fresh conversations. Its `subagent` tool is available at startup,
+without an activation step or predefined roles. Prompts name any skills the child
+should use. Children inherit the parent's environment, then load direnv for their
+own working directory. Explicit environment overrides and removals are supported.
+
+A child shares the current directory by default. With `worktree: true` or a
+project/GitHub URL, it calls `worktree` directly. The script owns fetching,
+revision selection, staged-change copying, and destination allocation. Ordinary
+worktrees use `upstream/HEAD`; PR URLs select the PR branch. Dirty parents are
+allowed. Worktrees and changes are retained after completion or cancellation.
 
 `worktree --root` selects the nearest `.worktrees` directory above the original
-checkout, or `/tmp/worktrees/$UID` if none exists. Subagent worktrees live at
-`<root>/<repository>/pi-worktree-<run>-<index>`. Creating a worktree from another
+checkout, or `/tmp/worktrees/$UID` if none exists. Creating a worktree from another
 worktree keeps the original repository's name and root.
 
 Both interactive and subagent worktrees use `worktree --prepare`:
@@ -97,14 +101,13 @@ Both interactive and subagent worktrees use `worktree --prepare`:
 Direnv regenerates the child environment for its own directory. Nix's store
 and download caches are already shared. Copying a parent direnv export or
 sharing all of `.devenv` would retain paths and process state from the parent.
-The setup hook reports copied and linked paths as synthetic, so Pi-subagents
-removes them before capturing its handoff patch without deleting source files.
+The subagent extension does not capture or apply handoff patches. Inspect the
+retained checkout before integrating changes; copied environment files may
+contain secrets and should not be included in commits or patches.
 
-`subagents.defaultSubagentOnlyExtensions` loads `direnv.ts` in children,
-including foreground children that do not discover ambient extensions. An
-agent's explicit `subagentOnlyExtensions` list replaces this default. Agents
-with such a list must include `direnv.ts` themselves. A capability policy that
-denies extensions also prevents automatic direnv loading.
+Children explicitly load `direnv.ts` and the subagents extension for messaging.
+They also load normal Pi configuration, project instructions, skills, extensions,
+and MCP servers. Worktree separation is not a security boundary.
 
 The extension awaits `direnv export json` during `session_start` and applies
 its result to the process environment. It automatically allows blocked
@@ -117,11 +120,10 @@ shell when the environment is already loaded.
 Tests:
 
 ```sh
-node --test tests/worktree.test.mjs tests/agent-worktree.test.mjs tests/pi-direnv.test.mjs
+node --test tests/worktree.test.mjs tests/agent-worktree.test.mjs tests/pi-direnv.test.mjs tests/pi-subagents.test.mjs
 ```
 
 The direnv tests run the extension's headless lifecycle with real direnv and an
-isolated allow database. They do not make model requests. To also exercise the
-built subagent allocator, set `WORKTREE_COMMAND` to the built `worktree` binary
-and `PI_SUBAGENTS_PACKAGE` to the built package's
-`lib/node_modules/pi-subagents` directory before running the tests.
+isolated allow database. Subagent tests use a fake RPC child to check lifecycle,
+model selection, worktree delegation, messaging, and cancellation. They do not
+make model requests.

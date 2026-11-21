@@ -1,11 +1,10 @@
 // Run with: node --test tests/worktree.test.mjs
-// Set WORKTREE_COMMAND and PI_SUBAGENTS_PACKAGE to test the Nix-built integration.
+// Set WORKTREE_COMMAND to test the Nix-built worktree script.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 
 const worktreeCommand = process.env.WORKTREE_COMMAND ?? resolve("packages/worktree/worktree.sh");
@@ -201,56 +200,5 @@ test("worktree falls back to the existing per-user temporary root", () => {
     assert.equal(worktree(["--root", directory], process.env), `/tmp/worktrees/${process.getuid()}`);
   } finally {
     rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test("pi-subagents allocates through worktree and excludes synthetic files from handoff", {
-  skip: !process.env.PI_SUBAGENTS_PACKAGE,
-}, async () => {
-  const context = fixture();
-  const previousConfig = process.env.DIRENV_CONFIG;
-  process.env.DIRENV_CONFIG = context.environment.DIRENV_CONFIG;
-  try {
-    const modulePath = join(process.env.PI_SUBAGENTS_PACKAGE, "src/runs/shared/worktree.js");
-    const { createWorktrees, resolveExpectedWorktreeAgentCwd, diffWorktrees } = await import(pathToFileURL(modulePath));
-    const hook = join(context.directory, "setup-hook.mjs");
-    writeFileSync(hook, `#!/usr/bin/env node\nimport { readFileSync } from 'node:fs';\nimport { execFileSync } from 'node:child_process';\nconst input = JSON.parse(readFileSync(0, 'utf8'));\nprocess.stdout.write(execFileSync(${JSON.stringify(worktreeCommand)}, ['--prepare', input.repoRoot, input.worktreePath]));\n`);
-    chmodSync(hook, 0o755);
-    const snapshots = [];
-    const setup = await createWorktrees(context.repository, "integration-test", 1, {
-      provider: "native", setupHook: { hookPath: hook }, onProgress: snapshot => snapshots.push(snapshot),
-    });
-    const destination = setup.worktrees[0].path;
-    assert.equal(destination, join(context.directory, ".worktrees/project/pi-worktree-integration-test-0"));
-    assert.equal(resolveExpectedWorktreeAgentCwd(context.repository, "integration-test", 0), destination);
-    assert.ok(snapshots.some(snapshot => snapshot.command?.command === worktreeCommand && snapshot.command.args.includes("--managed")));
-    assert.ok(setup.worktrees[0].syntheticPaths.includes(".envrc.local"));
-    assert.ok(setup.worktrees[0].syntheticPaths.includes("node_modules"));
-    const loaded = execFileSync("direnv", ["exec", destination, "bash", "-c", 'printf "%s" "$WORKTREE_TEST_ENV"'], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-    assert.equal(loaded, "loaded");
-    const siblingPath = join(context.directory, ".worktrees/project/pi-worktree-sibling-test-0");
-    assert.equal(resolveExpectedWorktreeAgentCwd(destination, "sibling-test", 0), siblingPath);
-    assert.throws(
-      () => resolveExpectedWorktreeAgentCwd(destination, "unsafe-test", 0, destination),
-      /inside the repository checkout/,
-    );
-    assert.equal(git(destination, "status", "--porcelain"), "");
-    const siblingSetup = await createWorktrees(destination, "sibling-test", 1, {
-      provider: "native", setupHook: { hookPath: hook },
-    });
-    assert.equal(siblingSetup.worktrees[0].path, siblingPath);
-    assert.equal(readFileSync(join(siblingPath, ".agents/skills/local/SKILL.md"), "utf8"), "Local instructions\n");
-    writeFileSync(join(destination, "tracked.txt"), "child implementation\n");
-    const diffs = diffWorktrees(setup, ["worker"], join(context.directory, "diffs"));
-    assert.equal(diffs.length, 1);
-    const patch = readFileSync(diffs[0].patchPath, "utf8");
-    assert.match(patch, /child implementation/);
-    assert.doesNotMatch(patch, /node_modules|\.envrc|\.nix\/|\.agents\/|\.pi\/skills/);
-    assert.ok(existsSync(join(context.repository, "node_modules/dependency/index.js")));
-    assert.ok(existsSync(join(context.repository, ".nix/flake.nix")));
-  } finally {
-    if (previousConfig === undefined) delete process.env.DIRENV_CONFIG;
-    else process.env.DIRENV_CONFIG = previousConfig;
-    context.cleanup();
   }
 });
