@@ -14,7 +14,7 @@ description: Group working-tree changes into logical commits that follow this re
    Read untracked files before grouping them.
 2. Commit only changes from the current task unless the user asks for more. Ask about unrelated or unfinished changes. Never commit secrets or local-only files.
 3. Commit already staged changes as their own group, or ask before unstaging them.
-4. Group changes by logical change. If a change belongs in an earlier unpushed commit, use `git commit --fixup <commit>` or `git absorb`.
+4. Group changes by logical change. If a change belongs in an earlier unpushed commit, stage it and run `git fixup <commit>` to squash it in.
 5. For each group:
    - Stage whole files with `git add <path>`.
    - Stage part of a file by line range:
