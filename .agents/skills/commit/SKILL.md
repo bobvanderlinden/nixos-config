@@ -27,5 +27,7 @@ description: Group working-tree changes into logical commits that follow this re
 
      Take the line numbers from the `@@ -<line>` hunk headers, not from the read tool. Use `--hunks=<number>` to select hunks by position instead. If one hunk mixes changes from several groups, ask the user how to split it.
    - Check `git diff --no-ext-diff --staged` before committing.
-   - Use the format `<area>: <lowercase imperative summary>`, matching `git log --format=%s`. Use the body to explain why the change was made this way, such as constraints, rejected alternatives, and non-obvious choices.
+   - Use the format `<area>: <lowercase imperative summary>`.
+   - Keep the body short: a few sentences, rarely more than one paragraph. Omit it when the summary says enough.
+   - In the body, explain only what the diff can't show, such as why and rejected alternatives. Don't describe what the code does.
 6. Run `git status`, then report the commits created and any changes left uncommitted.
