@@ -16,16 +16,19 @@
 # `en_GB` and fails to load.
 appimageTools.wrapType2 rec {
   pname = "bambu-studio";
-  version = "02.07.01.62";
+  version = "02.09.01.70";
 
   src = fetchurl {
-    url = "https://github.com/bambulab/BambuStudio/releases/download/v${version}/BambuStudio_ubuntu24.04-v${version}-20260616195227.AppImage";
-    hash = "sha256-+pi2CFMt+7uysJMUg6rEHlf7GcF1osx719Uo1eD7soc=";
+    url = "https://github.com/bambulab/BambuStudio/releases/download/v${version}/BambuStudio_ubu24-v${version}-20261103183404.AppImage";
+    hash = "sha256-Zo2rsb5Tx1gYnta8iZNShd6l4K9GIWVGsbr9aILpr/A=";
   };
 
   profile = ''
     export SSL_CERT_FILE="${cacert}/etc/ssl/certs/ca-bundle.crt"
     export GIO_MODULE_DIR="${glib-networking}/lib/gio/modules/"
+    # Avoid NVIDIA startup crashes in the embedded WebKit view.
+    export WEBKIT_DISABLE_COMPOSITING_MODE=1
+    export WEBKIT_DISABLE_DMABUF_RENDERER=1
   '';
 
   extraPkgs =
