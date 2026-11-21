@@ -440,7 +440,7 @@
             nixfmt
             nixd
             kubeseal
-            patchutils # filterdiff, used by the commit skill to stage hunks.
+            patchutils # filterdiff, used by the git-commit skill to stage hunks.
           ];
         };
       }

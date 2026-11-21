@@ -1,5 +1,5 @@
 ---
-name: commit
+name: git-commit
 description: Group working-tree changes into logical commits that follow this repository's message style.
 ---
 
