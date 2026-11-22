@@ -118,6 +118,17 @@ in
       defaultModel = "gpt-6.1-sol";
       defaultThinkingLevel = "medium";
       defaultTools = [ "+codemode" ];
+      # Strata serves Qwen with a 32768-token window (see system/profiles/localllm.nix).
+      # The system prompt and tool schemas alone take 8-13k tokens, and the
+      # compaction summary and kept messages stay in the context after compaction.
+      # Small values leave room to work before the next compaction at
+      # 32768 - 8192 = 24576 tokens. Strata's fit_max_tokens shortens the response
+      # limit when a large tool result leaves less than 4096 tokens.
+      # These overrides apply only to this model.
+      compaction.modelOverrides."strata/qwen3.8-flash-next" = {
+        reserveTokens = 8192;
+        keepRecentTokens = 4096;
+      };
       # The local mcp extension replaces the built-in MCP integration.
       extensions = [ "-builtin:mcp" ];
       npmCommand = [ "${pkgs.nodejs}/bin/npm" ];
