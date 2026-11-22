@@ -1,39 +1,30 @@
 {
   lib,
+  callPackage,
   stdenvNoCC,
   fetchurl,
   testers,
 }:
 
 let
-  version = "4.11.0";
-  releases = {
-    aarch64-darwin = {
-      platform = "macOS_arm64";
-      hash = "sha256-1mBJaSQksekQFN95KzgABwnFNhQp4/F/U+ZHINiuq7w=";
-    };
-    aarch64-linux = {
-      platform = "linux_arm64";
-      hash = "sha256-uK5HrlVFJAzc0h7IWkClbeom5/BzIHM6blJmGIwbZtw=";
-    };
-    x86_64-darwin = {
-      platform = "macOS_amd64";
-      hash = "sha256-mnUgu7po+ZQ+AQ4+HLc3X6sLSTW07cWqS82HzQQC4d4=";
-    };
-    x86_64-linux = {
-      platform = "linux_amd64";
-      hash = "sha256-+uvSXY0nUTuVqqu/2jtz+AxwWcAaU73mXc8um6b4mvs=";
-    };
+  sources = lib.importJSON ./sources.json;
+  platforms = {
+    aarch64-darwin = "macOS_arm64";
+    aarch64-linux = "linux_arm64";
+    x86_64-darwin = "macOS_amd64";
+    x86_64-linux = "linux_amd64";
   };
-  release = releases.${stdenvNoCC.hostPlatform.system};
+  releaseUrl =
+    version: platform:
+    "https://github.com/slackapi/slack-cli/releases/download/v${version}/slack_cli_${version}_${platform}.tar.gz";
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "slack-cli";
-  inherit version;
+  inherit (sources) version;
 
   src = fetchurl {
-    url = "https://github.com/slackapi/slack-cli/releases/download/v${version}/slack_cli_${version}_${release.platform}.tar.gz";
-    inherit (release) hash;
+    url = releaseUrl finalAttrs.version platforms.${stdenvNoCC.hostPlatform.system};
+    hash = sources.hashes.${stdenvNoCC.hostPlatform.system};
   };
   sourceRoot = ".";
 
@@ -49,10 +40,18 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     runHook postInstall
   '';
 
-  passthru.tests.version = testers.testVersion {
-    package = finalAttrs.finalPackage;
-    version = "v${version}";
-    command = ''HOME="$TMPDIR" slack version'';
+  passthru = {
+    tests.version = testers.testVersion {
+      package = finalAttrs.finalPackage;
+      version = "v${finalAttrs.version}";
+      command = ''HOME="$TMPDIR" slack version'';
+    };
+    updateScript = callPackage ../github-release-updater.nix { } {
+      owner = "slackapi";
+      repo = "slack-cli";
+      sourcesFile = "packages/slack-cli/sources.json";
+      urls = lib.mapAttrs (_system: releaseUrl "@version@") platforms;
+    };
   };
 
   meta = {
@@ -60,7 +59,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     homepage = "https://github.com/slackapi/slack-cli";
     license = lib.licenses.asl20;
     mainProgram = "slack";
-    platforms = builtins.attrNames releases;
+    platforms = builtins.attrNames platforms;
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
   };
 })

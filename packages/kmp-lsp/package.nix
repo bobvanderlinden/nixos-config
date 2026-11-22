@@ -2,6 +2,7 @@
   lib,
   rustPlatform,
   fetchFromGitHub,
+  nix-update-script,
 }:
 rustPlatform.buildRustPackage rec {
   pname = "kmp-lsp";
@@ -10,7 +11,7 @@ rustPlatform.buildRustPackage rec {
   src = fetchFromGitHub {
     owner = "Hessesian";
     repo = pname;
-    rev = "da453afcdef889f1f8e0ce8976bc18b67f4add7f";
+    tag = "v${version}";
     hash = "sha256-/z/N0pZwZgmHoVv3ss2se64Wqa0gyMoFKQUJn5OsTZI=";
   };
 
@@ -20,6 +21,8 @@ rustPlatform.buildRustPackage rec {
   dontCargoUseSystemLibs = true;
 
   doCheck = false;
+
+  passthru.updateScript = nix-update-script { extraArgs = [ "--flake" ]; };
 
   meta = {
     description = "Kotlin, Java, and Swift language server";

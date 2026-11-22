@@ -2,13 +2,14 @@
 {
   fetchFromGitHub,
   fetchPnpmDeps,
+  nix-update-script,
   pnpm_11,
   t3code,
 }:
 let
   version = "0.1.6";
   unwrapped = t3code.unwrapped.overrideAttrs (
-    finalAttrs: _previousAttrs: {
+    finalAttrs: previousAttrs: {
       inherit version;
       src = fetchFromGitHub {
         owner = "pingdotgg";
@@ -26,6 +27,18 @@ let
           ;
         fetcherVersion = 4;
         hash = "sha256-gPQ9D1g2wV9htQuvxDK4EJJihF6sbras7q2O3XfCVUE=";
+      };
+      # Replaces the nixpkgs update script, which targets the nixpkgs attribute.
+      # Upstream publishes nightly prereleases often, so the GitHub releases API
+      # is needed to find the latest stable release.
+      passthru = previousAttrs.passthru // {
+        updateScript = nix-update-script {
+          attrPath = "t3code-server.source.unwrapped";
+          extraArgs = [
+            "--flake"
+            "--use-github-releases"
+          ];
+        };
       };
     }
   );

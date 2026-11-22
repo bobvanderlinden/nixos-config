@@ -17,40 +17,7 @@ keys changed.
 - Removed the stale `electron-25.9.0` and `electron-39.8.10` exceptions from
   `system/profiles/laptop.nix`. The installed system and Home Manager closures
   contain Electron 43.8.3 and 44.9.3 instead. A full configuration build without
-  the exceptions passed before the separate Nix source patch was added.
-- Prepared nono wrappers for the `pi` and `pi-bolt` CLI commands. Both launch,
-  but direct 1Password desktop authentication remains blocked by `no_new_privs`.
-  Do not switch expecting full MediKitRequest compatibility yet. See
-  `home/profiles/pi/README.md` for permissions and limitations.
-- Added `patches/nix-directory-opath.patch` for the Nix 2.35 Landlock regression,
-  with its source and regression tests. The workarounds overlay applies it to
-  Determinate Nix. Both the host configuration and the Pi launcher select it.
-  The patched package built successfully. The nono regression test passes:
-  pure and impure evaluation, permitted reads/imports/listings, and permitted
-  symlinks work. Reading `/`, denied directories, denied files, and symlinks
-  into denied files still fails. This changes Nix, not the separate Determinate
-  Nixd supervisor. It has not been activated.
-
-## Nono compatibility checks before activation
-
-The built wrappers were tested without switching the host configuration:
-
-- Both `pi --version` and `pi-bolt --version` report Pi-Bolt 1.0.7.
-- Starting from the home directory is refused.
-- In MediKitRequest, the sandbox discovers exactly the same 15 skill names and
-  paths as the unsandboxed baseline, including the parent MediTools skills.
-- `/nix-session add hello` succeeds and the following shell command runs `hello`.
-  The executable selected by the sandbox is patched Determinate Nix 3.24.1.
-- The Docker API and `docker compose ps` work. Starting an isolated container
-  from the existing database image, with no network or mounts, succeeds and
-  the container is removed afterward. This does not test rebuilding or
-  recreating the whole MediKitRequest stack.
-- `op vault list` fails with a desktop connection reset. The Aidbox license is
-  not loaded by the project environment. Full MediKitRequest compatibility is
-  therefore not established. Fix credential handling before enabling this as
-  the default workflow.
-- The direnv regression tests pass, including keeping the sandbox Nix first on
-  PATH after loading a project environment.
+  the exceptions passed.
 
 ## Administrative access and persistence
 
@@ -105,10 +72,7 @@ interfaces or networks if they are not needed on public Wi-Fi.
 2. Reduce credentials loaded by MediKitRequest's `.envrc`. Agent processes
    inherit them, and allowing `op` deliberately preserves credential access.
 3. For a stronger agent boundary, use a separate identity with no Docker API,
-   isolated Pi state, and no host MCP command brokers. The compatible nono
-   profile is filesystem confinement with explicit escape-capable services,
-   not complete isolation from the user's files or secrets. Pi-web is not
-   covered by the CLI wrapper.
+   isolated Pi state, and no host MCP command brokers.
 4. Reconsider desktop membership in `input` and the `ydotool` configuration.
    Raw input access can permit key capture or injection independently of
    ordinary application permissions.

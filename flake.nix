@@ -197,19 +197,6 @@
         #   };
         # in
         {
-          # Fixes Nix 2.35 opening / during impure evaluation under Landlock.
-          # Source: https://github.com/NixOS/nix/issues/16703
-          # Candidate patch: https://github.com/adrian-gierakowski/nix-landrun-repro/blob/d66e1a01ee38d366c92bee683165c5ccfecc230f/nix-directory-opath.patch
-          determinate-nix =
-            inputs.determinate.inputs.nix.packages.${final.stdenv.hostPlatform.system}.default.overrideSource
-              (
-                final.applyPatches {
-                  name = "determinate-nix-landlock-source";
-                  src = inputs.determinate.inputs.nix;
-                  patches = [ ./patches/nix-directory-opath.patch ];
-                }
-              );
-
           # pasystray = prev.pasystray.overrideAttrs (prevAttrs: {
           #   patches = (prevAttrs.patches or [ ]) ++ [
           #     (prev.fetchpatch {
@@ -218,6 +205,25 @@
           #     })
           #   ];
           # });
+
+          # nix-update 1.17.0 copies the flake into the store before evaluating it.
+          # Earlier versions fail with Nix 2.35 when updating packages in a dirty tree.
+          # Remove once nixpkgs ships 1.17.0 or later.
+          nix-update =
+            if final.lib.versionOlder prev.nix-update.version "1.17.0" then
+              prev.nix-update.overridePythonAttrs (_previousAttrs: {
+                version = "1.17.0";
+                build-system = [ final.python3Packages.hatchling ];
+                dependencies = [ final.python3Packages.ast-grep-py ];
+                src = final.fetchFromGitHub {
+                  owner = "Mic92";
+                  repo = "nix-update";
+                  tag = "v1.17.0";
+                  hash = "sha256-TCOhUWb53V3nrJRD3JuADly1U9fNi0Z79QMcjhbefHg=";
+                };
+              })
+            else
+              prev.nix-update;
 
           unisic = prev.unisic.overrideAttrs (_previousAttrs: {
             # Portal services and the Hyprland backend are configured by NixOS.

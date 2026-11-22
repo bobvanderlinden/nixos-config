@@ -2,6 +2,7 @@
   lib,
   deno,
   fetchFromGitHub,
+  nix-update-script,
   stdenvNoCC,
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
@@ -36,6 +37,14 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   installPhase = ''
     install -Dm755 oauth2cli "$out/bin/oauth2cli"
   '';
+
+  # The repository has no release tags, so follow the default branch.
+  passthru.updateScript = nix-update-script {
+    extraArgs = [
+      "--flake"
+      "--version=branch"
+    ];
+  };
 
   meta = {
     description = "CLI for handling OAuth2 for curl";

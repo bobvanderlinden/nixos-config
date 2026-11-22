@@ -15,7 +15,10 @@ runCommand "t3code-server-${source.version}"
     inherit (source) version;
     pname = "t3code-server";
     nativeBuildInputs = [ makeWrapper ];
-    passthru = { inherit source; };
+    passthru = {
+      inherit source;
+      inherit (source) updateScript;
+    };
     meta = source.meta // {
       description = "T3 Code command-line server and web interface for coding agents";
       mainProgram = "t3";

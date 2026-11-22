@@ -3,6 +3,7 @@
   stdenvNoCC,
   fetchurl,
   makeWrapper,
+  nix-update-script,
   pi,
 }:
 stdenvNoCC.mkDerivation rec {
@@ -23,6 +24,14 @@ stdenvNoCC.mkDerivation rec {
     wrapProgram "$out/bin/pi-web" --prefix PATH : ${lib.makeBinPath [ pi ]}
     runHook postInstall
   '';
+
+  # Upstream only publishes prereleases.
+  passthru.updateScript = nix-update-script {
+    extraArgs = [
+      "--flake"
+      "--version=unstable"
+    ];
+  };
 
   meta = {
     description = "Browser interface for Pi coding agent sessions";

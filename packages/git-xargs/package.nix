@@ -2,6 +2,7 @@
   lib,
   buildGoModule,
   fetchFromGitHub,
+  nix-update-script,
   # git,
 }:
 let
@@ -18,6 +19,7 @@ buildGoModule {
   };
   vendorHash = "sha256-PsNCZRz+iUuZN5YUhkitItvx2SQMvTX/t8L/XthwaQs=";
   doCheck = false;
+  passthru.updateScript = nix-update-script { extraArgs = [ "--flake" ]; };
   # nativeCheckInputs = [ git ];
   # preCheck = ''
   #   export HOME=$TMPDIR

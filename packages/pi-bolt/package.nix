@@ -1,5 +1,6 @@
 {
   lib,
+  callPackage,
   stdenv,
   fetchurl,
   autoPatchelfHook,
@@ -10,26 +11,23 @@
   ripgrep,
 }:
 let
-  version = "1.0.7";
-  releases = {
-    x86_64-linux = {
-      platform = "linux-x64-baseline";
-      hash = "sha256:604f2d19594ae45d307885c0b74769159737e63c85d535f78608e3bf1320746f";
-    };
-    aarch64-linux = {
-      platform = "linux-arm64";
-      hash = "sha256:5aa2e0770ad7bc7618c14ce1f02c995f14f0982d390f7f35a4ec528278643fd8";
-    };
+  sources = lib.importJSON ./sources.json;
+  inherit (sources) version;
+  platforms = {
+    x86_64-linux = "linux-x64-baseline";
+    aarch64-linux = "linux-arm64";
   };
-  release = releases.${stdenv.hostPlatform.system};
+  releaseUrl =
+    version: platform:
+    "https://github.com/opensec-git/Pi-Bolt/releases/download/bolt-v${version}/pi-bolt-${platform}.tar.xz";
 in
 stdenv.mkDerivation {
   pname = "pi-bolt";
   inherit version;
 
   src = fetchurl {
-    url = "https://github.com/opensec-git/Pi-Bolt/releases/download/bolt-v${version}/pi-bolt-${release.platform}.tar.xz";
-    inherit (release) hash;
+    url = releaseUrl version platforms.${stdenv.hostPlatform.system};
+    hash = sources.hashes.${stdenv.hostPlatform.system};
   };
 
   nativeBuildInputs = [
@@ -54,6 +52,14 @@ stdenv.mkDerivation {
     runHook postInstallCheck
   '';
 
+  passthru.updateScript = callPackage ../github-release-updater.nix { } {
+    owner = "opensec-git";
+    repo = "Pi-Bolt";
+    tagPrefix = "bolt-v";
+    sourcesFile = "packages/pi-bolt/sources.json";
+    urls = lib.mapAttrs (_system: releaseUrl "@version@") platforms;
+  };
+
   installPhase = ''
     runHook preInstall
 
@@ -74,7 +80,7 @@ stdenv.mkDerivation {
     homepage = "https://github.com/opensec-git/Pi-Bolt";
     license = lib.licenses.mit;
     mainProgram = "pi-bolt";
-    platforms = builtins.attrNames releases;
+    platforms = builtins.attrNames platforms;
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
   };
 }
