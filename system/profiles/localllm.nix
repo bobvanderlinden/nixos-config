@@ -39,9 +39,11 @@ let
       fi
 
       # Keep dictation non-thinking unless a client explicitly requests reasoning.
+      # fit_max_tokens lowers a max_tokens that does not fit the remaining context
+      # instead of rejecting the request with HTTP 400.
       jq \
         --arg engine "${pkgs.strata}/libexec/strata/engine/strata" \
-        '.exe = $engine | .reasoning_effort = "none" | .open_browser = false' \
+        '.exe = $engine | .reasoning_effort = "none" | .open_browser = false | .fit_max_tokens = true' \
         "$model_config" > "$model_config.next"
       mv "$model_config.next" "$model_config"
 
