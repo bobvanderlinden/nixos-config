@@ -26,7 +26,7 @@ let
         compat = {
           supportsDeveloperRole = false;
           supportsReasoningEffort = true;
-          supportsUsageInStreaming = false;
+          supportsUsageInStreaming = true;
           maxTokensField = "max_tokens";
         };
         models = [
