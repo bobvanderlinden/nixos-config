@@ -2,6 +2,7 @@
   lib,
   python3Packages,
   fetchFromGitHub,
+  nix-update-script,
   ydotool,
   xclip,
   wl-clipboard,
@@ -57,6 +58,8 @@ python3Packages.buildPythonApplication rec {
 
   # Skip tests as they may require audio devices or models
   doCheck = false;
+
+  passthru.updateScript = nix-update-script { extraArgs = [ "--flake" ]; };
 
   meta = with lib; {
     description = "Voice-typing helper powered by whisper.cpp for Linux";
