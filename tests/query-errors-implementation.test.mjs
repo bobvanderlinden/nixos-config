@@ -65,23 +65,29 @@ assert.equal(JSON.stringify(network.openvpn3Profiles), lastProfiles, "configs ca
 network.acceptSessions("No sessions available", 0);
 assert.equal(network.openvpn3Profiles.length, 0);
 assert.equal(network.openvpnFailed, false);
-const privacy = backend("Privacy", { cameraHasSnapshot: false, camApps: [], cameraLimited: false });
-snapshotChecks(privacy, "acceptCameraSnapshot", "camera-scan:complete\napp\n", "camera-scan:complete\n", "app\n", "camApps", "cameraHasSnapshot", "cameraFailed");
-privacy.acceptCameraSnapshot("camera-scan:limited\n", 0);
-assert.equal(privacy.cameraLimited, true, "expected inaccessible processes are reported as limited coverage");
-assert.equal(privacy.camApps.length, 0);
-privacy.acceptCameraSnapshot("camera-scan:complete\n", 1);
-assert.equal(privacy.cameraLimited, true, "errors preserve coverage information too");
+const privacy = backend("Privacy", { cameraPowered: false, cameraPowerFailed: false });
+assert.equal(privacy.cameraPowerPath("/sys/class/video4linux/video0"), "/sys/class/video4linux/video0/device/../power/runtime_status");
+privacy.acceptCameraPowerStates(["suspended", "active"]);
+assert.equal(privacy.cameraPowered, true, "an active USB camera is in use");
+privacy.acceptCameraPowerStates(["garbage"]);
+assert.equal(privacy.cameraPowerFailed, true);
+assert.equal(privacy.cameraPowered, true, "unexpected states preserve the last known power state");
+privacy.acceptCameraPowerStates(["resuming", ""]);
+assert.equal(privacy.cameraPowered, false, "brief resumes for device queries do not count as use");
+assert.equal(privacy.cameraPowerFailed, false, "devices without a readable power state are skipped");
 privacy.Pipewire = { ready: true };
 privacy.observedMicApps = ["microphone-app"];
 privacy.observedScreenApps = ["screen-app"];
+privacy.observedCameraApps = ["camera-app"];
 privacy.updateCaptureSnapshots();
 privacy.Pipewire.ready = false;
 privacy.observedMicApps = [];
 privacy.observedScreenApps = [];
+privacy.observedCameraApps = [];
 privacy.updateCaptureSnapshots();
 assert.equal(privacy.micApps[0], "microphone-app", "PipeWire outages preserve last known capture state");
 assert.equal(privacy.scrApps[0], "screen-app");
+assert.equal(privacy.camApps[0], "camera-app");
 privacy.Pipewire.ready = true;
 privacy.updateCaptureSnapshots();
 assert.equal(privacy.micApps.length, 0, "successful empty capture state replaces stale activity");
@@ -94,7 +100,8 @@ try {
     for (const name of names) {
         // Suppress periodic timers in this isolated copy so each test phase has
         // exactly one explicit refresh. Startup snapshots still run normally.
-        await writeFile(path.join(temporary, `Shared${name}Provider.qml`), sources[name].replace(/running: true/g, "running: false"));
+        await writeFile(path.join(temporary, `Shared${name}Provider.qml`), sources[name].replace(/running: true/g, "running: false")
+            .replaceAll("/sys/class/video4linux", path.join(temporary, "video4linux")).replaceAll("/dev/v4l/by-path", path.join(temporary, "v4l")));
     }
     for (const name of ["PrivacyWidget", "DockerWidget", "NetworkWidget", "TodoWidget", "SystemdFailedUnits", "SessionTimeWidget", "BarPill", "BarTooltip", "PopupWidget", "BarState"])
         await copyFile(path.join(directory, `${name}.qml`), path.join(temporary, `${name}.qml`));
@@ -115,13 +122,11 @@ case "$name $1" in
  'nmcli --terse') [ "$mode" = empty ] || printf 'test-vpn:uuid:vpn:tun0\\n' ;;
  'openvpn3 configs-list') if [ "$mode" = empty ]; then printf '{}\\n'; else printf '%s\\n' '${configs}'; fi ;;
  'openvpn3 sessions-list') if [ "$mode" = empty ]; then printf 'No sessions available\\n'; else printf 'Path: /net/openvpn/v3/sessions/test\\nConfig name: test-vpn\\n'; fi ;;
- 'camera ') printf 'camera-scan:complete\\n'; [ "$mode" = empty ] || printf 'test-camera\\n' ;;
 esac
 exit 0
 `;
-    for (const name of ["docker", "systemctl", "session-time", "todo.sh", "nmcli", "openvpn3", "camera"])
+    for (const name of ["docker", "systemctl", "session-time", "todo.sh", "nmcli", "openvpn3"])
         await writeFile(path.join(binaries, name), script, { mode: 0o755 });
-    await writeFile(path.join(temporary, "shared-camera-users.sh"), 'exec camera\n');
     await writeFile(path.join(temporary, "mode"), "nonzero\n");
     await writeFile(path.join(binaries, "query-error-mode"), '#!/bin/sh\nprintf "%s\\n" "$1" > "$QUERY_ERROR_DIRECTORY/mode"\n', { mode: 0o755 });
     await writeFile(path.join(temporary, "shell.qml"), `import Quickshell
@@ -151,9 +156,9 @@ ShellRoot {
         interval: 800; running: true; repeat: true
         onTriggered: {
             const expected = ["unavailable", "ready", "stale", "stale", "ready", "stale", "ready"][root.phase];
-            const statuses = [SharedDockerProvider.status, SharedSystemdProvider.status, SharedTodoProvider.status, SharedNetworkProvider.nmStatus, SharedNetworkProvider.openvpnStatus, SharedPrivacyProvider.cameraStatus];
+            const statuses = [SharedDockerProvider.status, SharedSystemdProvider.status, SharedTodoProvider.status, SharedNetworkProvider.nmStatus, SharedNetworkProvider.openvpnStatus];
             for (const status of statuses) root.check(status === expected, "status " + status + " expected " + expected);
-            if (root.phase === 2 || root.phase === 3) root.check(SharedDockerProvider.containers.length === 1 && SharedPrivacyProvider.camApps.length === 1, "last known activity");
+            if (root.phase === 2 || root.phase === 3) root.check(SharedDockerProvider.containers.length === 1, "last known activity");
             if (root.phase === 4 || root.phase === 5) root.check(SharedDockerProvider.containers.length === 0 && SharedTodoProvider.tasks.length === 0 && SharedNetworkProvider.openvpn3Profiles.length === 0, "successful empty/stale empty");
             if (root.phase === 6) {
                 root.check(SharedDockerProvider.actionFailed && SharedTodoProvider.actionFailed && SharedNetworkProvider.nmActionFailed && SharedNetworkProvider.openvpnActionFailed, "action failures retained across successful queries");
@@ -178,32 +183,7 @@ ShellRoot {
     assert.equal(result.error, undefined, output);
     assert.match(output, /QUERY_ERROR_PASSED/, output);
     assert.doesNotMatch(output, /QUERY_ERROR_FAILED|Failed to load configuration|ReferenceError|TypeError|Binding loop/, output);
-    // Scan an isolated fake sysfs/procfs tree. Test expected permission limits
-    // separately from unexpected scan errors without reading host descriptors.
-    const fakeSystem = path.join(temporary, "sys");
-    const fakeProcesses = path.join(temporary, "proc");
-    await mkdir(path.join(fakeSystem, "video0"), { recursive: true });
-    await mkdir(path.join(fakeProcesses, "42", "fd"), { recursive: true });
-    await writeFile(path.join(fakeSystem, "video0", "name"), "Test camera\n");
-    await writeFile(path.join(fakeProcesses, "42", "comm"), "camera-app\n");
-    const cameraScript = (await readFile(path.join(directory, "shared-camera-users.sh"), "utf8"))
-        .replaceAll("/sys/class/video4linux", fakeSystem).replace(/\/proc(?=\/)/g, fakeProcesses);
-    const cameraPath = path.join(temporary, "query-error-camera.sh");
-    await writeFile(cameraPath, cameraScript);
-    await writeFile(path.join(binaries, "find"), `#!/bin/sh
-case "$CAMERA_TEST_MODE" in
- complete) printf '%s\\t/dev/video0\\n' '/proc/42/fd/1';;
- limited) echo 'find: Permission denied' >&2; exit 1;;
- broken) echo 'find: Input/output error' >&2; exit 1;;
-esac
-`, { mode: 0o755 });
-    for (const [mode, expected, code] of [["complete", "camera-scan:complete\ncamera-app\n", 0], ["limited", "camera-scan:limited\n", 0], ["broken", "", 1]]) {
-        const scan = spawnSync("sh", [cameraPath], { encoding: "utf8", timeout: 3000, env: { ...process.env, PATH: `${binaries}:${process.env.PATH}`, CAMERA_TEST_MODE: mode } });
-        assert.equal(scan.status, code, scan.stderr);
-        assert.equal(scan.stdout, expected);
-        if (mode === "broken") assert.match(scan.stderr, /Input\/output error/);
-    }
-    console.log("Query error tests passed: parsing, unavailable/stale/empty/recovery, mocked QML subprocess/action failures, and camera scan errors.");
+    console.log("Query error tests passed: parsing, unavailable/stale/empty/recovery, mocked QML subprocess/action failures, and camera power states.");
 } finally {
     await rm(temporary, { recursive: true, force: true });
 }

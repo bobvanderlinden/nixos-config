@@ -43,8 +43,19 @@ try {
     await mkdir(binaryDirectory);
     for (const component of [...providerNames, "PrivacyWidget", "DockerWidget", "NetworkWidget", "TodoWidget", "SystemdFailedUnits", "SessionTimeWidget", "BarPill", "BarTooltip", "PopupWidget", "BarState"])
         await copyFile(path.join(sourceDirectory, `${component}.qml`), path.join(temporaryDirectory, `${component}.qml`));
-    // Camera integration does not inspect the host's descriptors during tests.
-    await writeFile(path.join(temporaryDirectory, "shared-camera-users.sh"), "printf 'camera scan\\n' >> \"$PROVIDER_TEST_LOG\"\nprintf 'camera-scan:complete\\ntest-camera\\n'\n");
+    // Camera integration reads a fake sysfs tree instead of the host's devices.
+    // The camera appears after startup to test hotplug.
+    const cameraClassDirectory = path.join(temporaryDirectory, "video4linux");
+    const cameraLinksDirectory = path.join(temporaryDirectory, "v4l");
+    const usbDevice = path.join(temporaryDirectory, "usb", "1-1");
+    await mkdir(cameraClassDirectory);
+    await mkdir(cameraLinksDirectory);
+    await mkdir(path.join(usbDevice, "1-1:1.0"), { recursive: true });
+    await mkdir(path.join(usbDevice, "power"));
+    await writeFile(path.join(usbDevice, "power", "runtime_status"), "active\n");
+    const privacySource = await readFile(path.join(sourceDirectory, "SharedPrivacyProvider.qml"), "utf8");
+    await writeFile(path.join(temporaryDirectory, "SharedPrivacyProvider.qml"), privacySource
+        .replaceAll("/sys/class/video4linux", cameraClassDirectory).replaceAll("/dev/v4l/by-path", cameraLinksDirectory));
     const logPath = path.join(temporaryDirectory, "commands.log");
     const mockScript = `#!/bin/sh
 name=\${0##*/}
@@ -81,9 +92,30 @@ esac
     for (const command of ["docker", "nmcli", "openvpn3", "todo.sh", "systemctl", "session-time"])
         await writeFile(path.join(binaryDirectory, command), mockScript, { mode: 0o755 });
     await writeFile(path.join(temporaryDirectory, "shell.qml"), `import Quickshell
+import Quickshell.Io
 import QtQuick
 ShellRoot {
     id: root
+    // Add the camera the way the kernel and udev do: sysfs entry first, then the /dev link.
+    Process {
+        running: true
+        command: ["sh", "-c", 'mkdir "$0/video0" && ln -s "$1/1-1:1.0" "$0/video0/device" && touch "$2/usb-video-index0"',
+            ${JSON.stringify(cameraClassDirectory)}, ${JSON.stringify(usbDevice)}, ${JSON.stringify(cameraLinksDirectory)}]
+    }
+    // A second camera reloads the device list while the first one is in use.
+    Process {
+        id: secondCamera
+        command: ["sh", "-c", 'mkdir "$0/video1" && touch "$1/other-video-index0"', ${JSON.stringify(cameraClassDirectory)}, ${JSON.stringify(cameraLinksDirectory)}]
+    }
+    property bool cameraSeen: false
+    property bool cameraDropped: false
+    Connections {
+        target: SharedPrivacyProvider
+        function onCamActiveChanged() {
+            if (SharedPrivacyProvider.camActive) root.cameraSeen = true;
+            else if (root.cameraSeen) root.cameraDropped = true;
+        }
+    }
     Item { id: firstView; property var backend: [SharedDockerProvider, SharedNetworkProvider, SharedPrivacyProvider, SharedTodoProvider, SharedSystemdProvider, SharedSessionProvider] }
     Item { id: secondView; property var backend: [SharedDockerProvider, SharedNetworkProvider, SharedPrivacyProvider, SharedTodoProvider, SharedSystemdProvider, SharedSessionProvider] }
     // Compile the real views too, without creating windows or enabling scans.
@@ -104,7 +136,8 @@ ShellRoot {
             root.check(SharedSessionProvider.sessionTime === "01:23", "session snapshot");
             root.check(SharedNetworkProvider.nmVpnConnections[0].active, "NM snapshot");
             root.check(SharedNetworkProvider.openvpn3Profiles[0].active, "OpenVPN snapshot");
-            root.check(SharedPrivacyProvider.camApps[0] === "test-camera", "camera snapshot");
+            root.check(SharedPrivacyProvider.camActive, "camera hotplug and power state");
+            secondCamera.running = true;
             root.check(SharedDockerProvider.stopContainer("abc"), "docker action accepted");
             root.check(!SharedDockerProvider.stopContainer("abc"), "docker action overlap rejected");
             root.check(SharedTodoProvider.addTask("new task"), "todo action accepted");
@@ -117,7 +150,10 @@ ShellRoot {
     }
     Timer {
         interval: 7000; running: true
-        onTriggered: { console.log("PROVIDER_TEST_PASSED"); Qt.quit(); }
+        onTriggered: {
+            root.check(!root.cameraDropped && SharedPrivacyProvider.cameraPowerPaths.length === 2, "camera stays active while devices reload");
+            console.log("PROVIDER_TEST_PASSED"); Qt.quit();
+        }
     }
 }
 `);
@@ -134,7 +170,6 @@ ShellRoot {
     const count = prefix => commands.filter(command => command.startsWith(prefix)).length;
     assert.equal(count("session-time"), 1);
     assert.equal(count("systemctl"), 1);
-    assert(count("camera scan") >= 3 && count("camera scan") <= 4, "One shared camera poller");
     assert.equal(count("openvpn3 configs-list"), 3, "One initial, action and periodic OpenVPN refresh");
     assert.equal(count("openvpn3 sessions-list"), 3);
     assert.equal(count("docker events"), 2, "Docker monitor must reconnect once");
