@@ -151,6 +151,9 @@ in
         "npm:pi-web-access@0.37.0"
         "npm:@ayulab/pi-rewind"
         "npm:@ygncode/pi-web@0.0.1-beta.38"
+        # Adds /supi-context. Its context_report agent tool stays unregistered
+        # unless supi config sets context.agentToolEnabled.
+        "npm:@mrclrchtr/supi-context@14.1.0"
       ];
     };
 
