@@ -43,3 +43,11 @@ To update nixpkgs and others I usually do:
 ```sh
 nix flake update
 ```
+
+To update the packages in `packages/` that have a `passthru.updateScript`, run this from the repository root:
+
+```sh
+nix run .#update-packages
+```
+
+Pass package names to update only those, such as `nix run .#update-packages -- pi-bolt slack-cli`. The scripts edit the package files. They do not build or commit the result.

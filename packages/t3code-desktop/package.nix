@@ -15,10 +15,8 @@ runCommand "t3code-desktop-${source.version}"
     inherit (source) version;
     pname = "t3code-desktop";
     nativeBuildInputs = [ makeWrapper ];
-    passthru = {
-      inherit source;
-      inherit (source) updateScript;
-    };
+    # t3code-server has the update script for the shared source.
+    passthru = { inherit source; };
     meta = source.meta // {
       description = "T3 Code desktop interface for coding agents";
       mainProgram = "t3code-desktop";

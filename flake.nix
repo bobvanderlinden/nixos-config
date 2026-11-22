@@ -360,6 +360,76 @@
           program = "${pkgs.install-nixos}/bin/install-nixos";
         };
 
+        apps.update-packages = {
+          type = "app";
+          program =
+            let
+              inherit (pkgs) lib;
+              packages = self.packages.${system};
+              # Builders such as buildPythonApplication add a default update script, but
+              # packages built from this repository have nothing to update. Aliases such
+              # as pi = pi-bolt are updated under their own name.
+              hasUpdate =
+                name: package:
+                package ? updateScript
+                && !(builtins.isPath (package.src or null))
+                && !(name != package.pname or name && packages ? ${package.pname or name});
+              uniqueUpdates = lib.mapAttrsToList (name: package: {
+                inherit name;
+                pname = package.pname or name;
+                version = package.version or "";
+                command = lib.escapeShellArgs (lib.toList (package.updateScript.command or package.updateScript));
+              }) (lib.filterAttrs hasUpdate packages);
+              updateNames = map (entry: entry.name) uniqueUpdates;
+              update-packages = pkgs.writeShellApplication {
+                name = "update-packages";
+                text = ''
+                  if [[ ! -f flake.nix || ! -d packages ]]; then
+                    echo "Run update-packages from the root of the nixos-config repository." >&2
+                    exit 2
+                  fi
+
+                  run_update() {
+                    case "$1" in
+                  ${lib.concatMapStrings (entry: ''
+                    ${lib.escapeShellArg entry.name})
+                      UPDATE_NIX_ATTR_PATH=${lib.escapeShellArg entry.name} \
+                      UPDATE_NIX_PNAME=${lib.escapeShellArg entry.pname} \
+                      UPDATE_NIX_OLD_VERSION=${lib.escapeShellArg entry.version} \
+                        ${entry.command}
+                      ;;
+                  '') uniqueUpdates}
+                      *)
+                        echo "$1 has no update script. Packages with update scripts: ${toString updateNames}" >&2
+                        return 2
+                        ;;
+                    esac
+                  }
+
+                  if [[ $# -gt 0 ]]; then
+                    packages=("$@")
+                  else
+                    packages=(${lib.escapeShellArgs updateNames})
+                  fi
+
+                  failed=()
+                  for package in "''${packages[@]}"; do
+                    echo "Updating $package" >&2
+                    if ! run_update "$package"; then
+                      failed+=("$package")
+                    fi
+                  done
+
+                  if [[ ''${#failed[@]} -gt 0 ]]; then
+                    echo "Failed to update: ''${failed[*]}" >&2
+                    exit 1
+                  fi
+                '';
+              };
+            in
+            "${update-packages}/bin/update-packages";
+        };
+
         apps.switch-home = {
           type = "app";
           program =
