@@ -34,24 +34,24 @@ let
   setupLauncher =
     version:
     writeText "strata-nix-setup.py" ''
-    import os
-    import sys
-    from pathlib import Path
+      import os
+      import sys
+      from pathlib import Path
 
-    # Upstream setup prepares the model. Nix supplies the engine and dependencies,
-    # so setup must not install pip packages or download/build another engine.
-    sys.path.insert(0, os.getcwd())
-    import setup
+      # Upstream setup prepares the model. Nix supplies the engine and dependencies,
+      # so setup must not install pip packages or download/build another engine.
+      sys.path.insert(0, os.getcwd())
+      import setup
 
-    engine = Path(os.environ["STRATA_NIX_ENGINE"])
-    llama = Path("${llamaSource}")
-    setup.pip_install = lambda packages, description: setup.ok(description + " supplied by Nix")
-    setup.get_llama_cpp = lambda: llama
-    setup.engine_step = lambda arguments, gpu, hip, amd, toolkit, vision: (
-        llama, engine, {"source": "local", "version": "${version}"}, [], gpu, vision
-    )
-    sys.exit(setup.main())
-  '';
+      engine = Path(os.environ["STRATA_NIX_ENGINE"])
+      llama = Path("${llamaSource}")
+      setup.pip_install = lambda packages, description: setup.ok(description + " supplied by Nix")
+      setup.get_llama_cpp = lambda: llama
+      setup.engine_step = lambda arguments, gpu, hip, amd, toolkit, vision: (
+          llama, engine, {"source": "local", "version": "${version}"}, [], gpu, vision
+      )
+      sys.exit(setup.main())
+    '';
 in
 cudaPackages.backendStdenv.mkDerivation (finalAttrs: {
   pname = "strata";

@@ -66,7 +66,12 @@ stdenv.mkDerivation {
     mkdir -p "$out/lib/pi-bolt" "$out/bin"
     cp -a . "$out/lib/pi-bolt/"
     makeWrapper "$out/lib/pi-bolt/pi" "$out/bin/pi" \
-      --prefix PATH : ${lib.makeBinPath [ fd ripgrep ]} \
+      --prefix PATH : ${
+        lib.makeBinPath [
+          fd
+          ripgrep
+        ]
+      } \
       --set PI_PACKAGE_DIR "$out/lib/pi-bolt" \
       --set PI_SKIP_VERSION_CHECK 1 \
       --set PI_TELEMETRY 0
