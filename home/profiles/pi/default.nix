@@ -61,6 +61,20 @@ in
     };
   };
 
+  # pi-web-access writes curator and provider choices to web-search.json, so the
+  # file stays writable and only this key is enforced. source_check overlaps with
+  # web_search plus fetch_content and adds about 580 tokens to every request.
+  home.activation.piWebAccessSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    settingsFile="${piConfigDir}/web-search.json"
+    if [ ! -e "$settingsFile" ]; then
+      run ${pkgs.coreutils}/bin/mkdir --parents "$(${pkgs.coreutils}/bin/dirname "$settingsFile")"
+      run ${pkgs.bash}/bin/bash -c 'echo "{}" > "$1"' -- "$settingsFile"
+    fi
+    run ${pkgs.bash}/bin/bash -c '
+      ${pkgs.jq}/bin/jq ".tools.sourceCheck.enabled = false" "$1" > "$1.next" && ${pkgs.coreutils}/bin/mv "$1.next" "$1"
+    ' -- "$settingsFile"
+  '';
+
   imports = [
     ./lsp.nix
     ./mcp.nix
