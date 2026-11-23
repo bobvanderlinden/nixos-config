@@ -56,7 +56,8 @@ Item {
         margins.bottom: 44
 
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        // Exclusive focus so the password field receives keystrokes without a click.
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
         WlrLayershell.namespace: "quickshell-polkit"
         WlrLayershell.exclusiveZone: 0
 
@@ -69,7 +70,9 @@ Item {
         }
 
         color: "transparent"
-        mask: Region {}
+        // The panel spans the screen width; only the card accepts input so clicks
+        // beside it reach the windows below (and dismiss the prompt via the grab).
+        mask: Region { item: card }
 
         // Grab keyboard focus when authentication is active.
         HyprlandFocusGrab {
@@ -81,21 +84,6 @@ Item {
         }
 
         // ── OSD card ─────────────────────────────────────────────────────────
-
-        // FocusScope to capture key presses during fingerprint phase
-        FocusScope {
-            id: focusScope
-            anchors.fill: parent
-            focus: agent.isActive
-
-            // If user presses any key during fingerprint phase, skip to password mode
-            Keys.onPressed: (event) => {
-                if (root.fingerprintPhase) {
-                    root.fingerprintPhase = false;
-                    fingerprintTimer.stop();
-                }
-            }
-        }
 
         Rectangle {
             id: card
@@ -168,10 +156,14 @@ Item {
 
                 // ── Password field (visible when not in fingerprint phase) ───────────────────────
 
+                // Stays visible (collapsed) during the fingerprint phase, because
+                // invisible items cannot hold keyboard focus and typing should
+                // still reach the password input.
                 Rectangle {
-                    visible: !root.fingerprintPhase && (agent.flow?.isResponseRequired ?? false)
                     Layout.fillWidth: true
-                    implicitHeight: 34
+                    Layout.preferredHeight: root.showPasswordField ? 34 : 0
+                    opacity: root.showPasswordField ? 1 : 0
+                    clip: true
                     radius: 8
                     color: "#313244"
                     border.color: passwordInput.activeFocus
@@ -224,17 +216,16 @@ Item {
         onVisibleChanged: {
             if (visible) {
                 passwordInput.text = "";
-                // Always focus password input to capture keystrokes
-                passwordInput.forceActiveFocus();
+                // Focus after the surface is mapped so the input receives keystrokes.
+                Qt.callLater(() => passwordInput.forceActiveFocus());
             }
         }
 
         Connections {
             target: root
             function onFingerprintPhaseChanged() {
-                passwordInput.text = "";
-                // Focus password input when switching out of fingerprint phase
-                if (!root.fingerprintPhase && agent.flow?.isResponseRequired)
+                // Keep typed text: the first keystroke is what ends the fingerprint phase.
+                if (!root.fingerprintPhase)
                     passwordInput.forceActiveFocus();
             }
         }
@@ -245,7 +236,7 @@ Item {
     }
 
     function submitPassword() {
-        if (!agent.flow) return;
+        if (!(agent.flow?.isResponseRequired ?? false)) return;
         agent.flow.submit(passwordInput.text);
         passwordInput.text = "";
     }
