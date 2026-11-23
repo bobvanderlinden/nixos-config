@@ -3,3 +3,16 @@ declare -A direnv_layout_dirs
 direnv_layout_dir() {
     echo "${direnv_layout_dirs[$PWD]:="$XDG_CACHE_HOME"/direnv/layouts${PWD#"$HOME"}}"
 }
+
+# Before each project's .envrc, load the closest .envrc.local in a parent
+# directory. This shares local settings, such as secrets, across all projects
+# below that directory. The file runs from the project directory, so $PWD and
+# relative paths refer to the project, not to the directory of the file. The
+# project's own .envrc.local is left to its .envrc.
+_parent_envrc_local=$(cd .. && find_up .envrc.local) && {
+    watch_file "$_parent_envrc_local"
+    log_status "loading $(user_rel_path "$_parent_envrc_local")"
+    # shellcheck disable=SC1090
+    source "$_parent_envrc_local"
+}
+unset _parent_envrc_local
