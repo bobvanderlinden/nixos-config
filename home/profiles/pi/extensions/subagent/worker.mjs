@@ -276,6 +276,8 @@ async function main() {
   }
   const argumentsList = ["--mode", "rpc", "--session-dir", join(directory, "sessions"), "--name", launch.name,
     "--extension", launch.extensionPath, "--extension", launch.direnvExtension];
+  if (launch.tools) argumentsList.push("--tools", launch.tools.join(","));
+  if (launch.systemPromptPath) argumentsList.push("--append-system-prompt", launch.systemPromptPath);
   if (state.sessionFile) argumentsList.push("--session", state.sessionFile);
   const child = spawn(launch.executable, argumentsList, { cwd: state.cwd, env: environment, detached: true, stdio: ["pipe", "pipe", "pipe"] });
   activeProcess = child;
@@ -302,14 +304,17 @@ async function main() {
     throw new Error(`Model is unavailable: ${launch.provider}/${launch.model}`);
   }
   await command("set_model", { provider: launch.provider, modelId: launch.model });
-  const levels = await command("get_available_thinking_levels");
-  if (!levels.levels.includes(launch.thinking)) throw new Error(`Thinking level ${launch.thinking} is unsupported by ${launch.provider}/${launch.model}`);
-  await command("set_thinking_level", { level: launch.thinking });
+  // Without a requested level, the child keeps the model's default level.
+  if (launch.thinking) {
+    const levels = await command("get_available_thinking_levels");
+    if (!levels.levels.includes(launch.thinking)) throw new Error(`Thinking level ${launch.thinking} is unsupported by ${launch.provider}/${launch.model}`);
+    await command("set_thinking_level", { level: launch.thinking });
+  }
   const childState = await command("get_state");
-  if (childState.model?.provider !== launch.provider || childState.model?.id !== launch.model || childState.thinkingLevel !== launch.thinking) {
+  if (childState.model?.provider !== launch.provider || childState.model?.id !== launch.model || (launch.thinking && childState.thinkingLevel !== launch.thinking)) {
     throw new Error("Child model or thinking level differs from the launch request");
   }
-  update({ sessionFile: childState.sessionFile, childSessionId: childState.sessionId });
+  update({ sessionFile: childState.sessionFile, childSessionId: childState.sessionId, thinking: childState.thinkingLevel });
   ready = true;
   await processInbox();
 }

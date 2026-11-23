@@ -6,7 +6,7 @@
 `pi`, the direnv extension loads the environment at session startup. Other
 commands passed to `agent-worktree` still run through `direnv exec`.
 
-The local [subagents extension](extensions/subagents/README.md) runs detached Pi
+The local [subagent extension](extensions/subagent/README.md) runs detached Pi
 processes with fresh conversations. Its `subagent` tool is available at startup,
 without an activation step or predefined roles. Prompts name any skills the child
 should use. Children inherit the parent's environment, then load direnv for their
@@ -39,7 +39,7 @@ The subagent extension does not capture or apply handoff patches. Inspect the
 retained checkout before integrating changes; copied environment files may
 contain secrets and should not be included in commits or patches.
 
-Children explicitly load `direnv.ts` and the subagents extension for messaging.
+Children explicitly load `direnv.ts` and the subagent extension for messaging.
 They also load normal Pi configuration, project instructions, skills, extensions,
 and MCP servers. Worktree separation is not a security boundary.
 
@@ -54,7 +54,7 @@ shell when the environment is already loaded.
 Tests:
 
 ```sh
-node --test tests/worktree.test.mjs tests/agent-worktree.test.mjs tests/pi-direnv.test.mjs tests/pi-subagents.test.mjs
+node --test tests/worktree.test.mjs tests/agent-worktree.test.mjs tests/pi-direnv.test.mjs tests/pi-subagent.test.mjs
 ```
 
 The direnv tests run the extension's headless lifecycle with real direnv and an

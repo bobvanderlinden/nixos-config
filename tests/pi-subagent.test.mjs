@@ -1,4 +1,4 @@
-// Run with: node --test tests/pi-subagents.test.mjs
+// Run with: node --test tests/pi-subagent.test.mjs
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -8,9 +8,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { acquireWorker, childEnvironment, enqueue, initializeTask, notify, processIdentity, readJson, taskState, workerAlive } from "../home/profiles/pi/extensions/subagents/store.mjs";
+import { discoverAgents, parseFrontmatter } from "../home/profiles/pi/extensions/subagent/agents.mjs";
+import { acquireWorker, childEnvironment, enqueue, initializeTask, notify, processIdentity, readJson, taskState, workerAlive } from "../home/profiles/pi/extensions/subagent/store.mjs";
 
-const extension = resolve("home/profiles/pi/extensions/subagents");
+const extension = resolve("home/profiles/pi/extensions/subagent");
 const fakePi = `#!${process.execPath}
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -213,6 +214,7 @@ const source = readFileSync(join(extension, "index.ts"), "utf8");
 const javascript = stripTypeScriptTypes(source)
   .replace('import { Type } from "typebox";', 'const Type = new Proxy({}, { get: () => () => ({}) });')
   .replace('from "./store.mjs"', `from ${JSON.stringify(pathToFileURL(join(extension, "store.mjs")).href)}`)
+  .replace('from "./agents.mjs"', `from ${JSON.stringify(pathToFileURL(join(extension, "agents.mjs")).href)}`)
   .replaceAll("import.meta.url", JSON.stringify(pathToFileURL(join(extension, "index.ts")).href));
 const { default: register } = await import(`data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`);
 
@@ -237,22 +239,22 @@ test("parent reconnects after reload, delivers child messages, and enforces capa
   try {
     const configDirectory = join(fixtureState.root, "config");
     mkdirSync(join(configDirectory, "extensions"), { recursive: true });
-    symlinkSync(extension, join(configDirectory, "extensions", "subagents"));
+    symlinkSync(extension, join(configDirectory, "extensions", "subagent"));
     symlinkSync(resolve(extension, "..", "direnv.ts"), join(configDirectory, "extensions", "direnv.ts"));
     process.env.PI_CODING_AGENT_DIR = configDirectory;
     process.env.XDG_STATE_HOME = fixtureState.root;
-    writeFileSync(join(configDirectory, "subagents.json"), JSON.stringify({ executable: fixtureState.launch.executable, nodeExecutable: process.execPath, maxConcurrent: 1 }));
+    writeFileSync(join(configDirectory, "subagent.json"), JSON.stringify({ executable: fixtureState.launch.executable, nodeExecutable: process.execPath, maxConcurrent: 1 }));
     const context = { cwd: fixtureState.cwd, model: { provider: "test", id: "exact-model" }, modelRegistry: { find: () => ({}) }, sessionManager: { getSessionId: () => "parent-session" }, hasUI: false, ui: { setStatus: () => {} } };
     registered = extensionFixture();
     await registered.handlers.get("session_start")({}, context);
     const call = async parameters => JSON.parse((await registered.tools.get("subagent").execute("call", parameters, undefined, undefined, context)).content[0].text);
-    const launched = await call({ action: "launch", name: "Investigate", prompt: "hold" });
+    const launched = await call({ action: "launch", name: "Investigate", task: "hold" });
     taskDirectory = launched.directory;
     const launchSettings = readJson(join(taskDirectory, "launch.json"));
-    assert.equal(launchSettings.extensionPath, join(configDirectory, "extensions", "subagents", "index.ts"));
+    assert.equal(launchSettings.extensionPath, join(configDirectory, "extensions", "subagent", "index.ts"));
     assert.equal(launchSettings.direnvExtension, join(configDirectory, "extensions", "direnv.ts"));
     await waitFor(() => existsSync(join(fixtureState.cwd, "descendant.pid")));
-    await assert.rejects(call({ action: "launch", name: "Second", prompt: "hello" }), /concurrency limit/);
+    await assert.rejects(call({ task: "hello" }), /concurrency limit/);
     await registered.handlers.get("session_shutdown")({});
     assert.equal(workerAlive(taskDirectory), true);
     notify(taskDirectory, "question", "Can I run the tests?");
@@ -301,5 +303,90 @@ test("children can report and ask questions but cannot launch nested agents", as
     if (previous === undefined) delete process.env.PI_LOCAL_SUBAGENT_TASK;
     else process.env.PI_LOCAL_SUBAGENT_TASK = previous;
     await context.clean();
+  }
+});
+
+function writeAgent(directory, name, frontmatter, body = "") {
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, `${name}.md`), `---\nname: ${name}\n${frontmatter}\n---\n${body}`);
+}
+
+test("agent frontmatter supports inline and block tool lists", () => {
+  assert.deepEqual(parseFrontmatter("---\nname: scout\ndescription: \"Recon: fast\"\ntools: [read, 'grep']\n---\nBody\n"), { frontmatter: { name: "scout", description: "Recon: fast", tools: ["read", "grep"] }, body: "Body\n" });
+  assert.deepEqual(parseFrontmatter("---\ntools:\n  - read\n  - bash\nmodel: x\n---\n").frontmatter, { tools: ["read", "bash"], model: "x" });
+});
+
+test("project agents come from cwd and its parents up to home, nearest first, even for a missing cwd, and only from cwd outside home", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-subagent-agents-"));
+  try {
+    const user = join(root, "user-agents");
+    const home = join(root, "home");
+    const project = join(home, "projects", "project");
+    writeAgent(user, "scout", "description: user scout");
+    writeAgent(user, "reviewer", "description: user reviewer");
+    writeAgent(join(root, ".pi", "agents"), "outside", "description: above home");
+    writeAgent(join(home, ".pi", "agents"), "planner", "description: home planner");
+    writeAgent(join(home, ".pi", "agents"), "scout", "description: home scout");
+    writeAgent(join(project, ".pi", "agents"), "scout", "description: project scout\ntools: read, bash");
+    const missing = join(project, "does", "not", "exist");
+    const discovered = discoverAgents({ cwd: missing, userDirectory: user, home });
+    assert.deepEqual(Object.fromEntries(discovered.agents.map(agent => [agent.name, agent.description])), { scout: "project scout", reviewer: "user reviewer", planner: "home planner" });
+    assert.deepEqual(discovered.projectDirectories, [join(project, ".pi", "agents"), join(home, ".pi", "agents")]);
+    writeAgent(join(root, "elsewhere", ".pi", "agents"), "elsewhere", "description: outside home");
+    const outside = discoverAgents({ cwd: join(root, "elsewhere"), userDirectory: user, home });
+    assert.deepEqual(outside.projectDirectories, [join(root, "elsewhere", ".pi", "agents")], "outside home, parents are not read");
+    assert.deepEqual(discoverAgents({ cwd: join(root, "elsewhere", "child"), userDirectory: user, home }).projectDirectories, []);
+    assert.deepEqual(discoverAgents({ cwd: `${home}-other`, userDirectory: user, home }).projectDirectories, [], "a sibling sharing the home prefix is outside home");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("launching with an agent applies its model, tools, and system prompt", async () => {
+  const fixtureState = fixture();
+  const previousEnvironment = { ...process.env };
+  let registered;
+  let taskDirectory;
+  try {
+    const configDirectory = join(fixtureState.root, "config");
+    writeAgent(join(configDirectory, "agents"), "scout", "description: Recon\nmodel: exact-model\ntools: read, grep", "Only report findings.\n");
+    writeAgent(join(fixtureState.cwd, ".pi", "agents"), "local", "description: Project agent\nmodel: missing-model");
+    process.env.PI_CODING_AGENT_DIR = configDirectory;
+    process.env.XDG_STATE_HOME = fixtureState.root;
+    writeFileSync(join(configDirectory, "subagent.json"), JSON.stringify({ executable: fixtureState.launch.executable, nodeExecutable: process.execPath }));
+    const context = {
+      cwd: fixtureState.cwd, model: { provider: "parent", id: "parent-model" },
+      modelRegistry: { find: (provider, id) => provider === "test" || id === "parent-model", getAvailable: async () => [{ provider: "test", id: "exact-model" }] },
+      sessionManager: { getSessionId: () => "agent-session" }, hasUI: false, ui: { setStatus: () => {} },
+    };
+    registered = extensionFixture();
+    await registered.handlers.get("session_start")({}, context);
+    const call = async parameters => JSON.parse((await registered.tools.get("subagent").execute("call", parameters, undefined, undefined, context)).content[0].text);
+    await assert.rejects(call({ agent: "absent", task: "hello" }), /Unknown agent "absent".*scout \(user\).*local \(project\)/);
+    await assert.rejects(call({ agent: "local", task: "hello" }), /Unknown model: missing-model/);
+    const launched = await call({ agent: "scout", task: "Find the auth code" });
+    taskDirectory = launched.directory;
+    const launch = readJson(join(taskDirectory, "launch.json"));
+    assert.equal(launch.name, "scout");
+    assert.equal(launch.thinking, undefined);
+    assert.deepEqual([launch.provider, launch.model], ["test", "exact-model"]);
+    await waitFor(() => taskState(taskDirectory).status === "completed");
+    const observed = readJson(join(fixtureState.cwd, "child-observed.json"));
+    assert.equal(observed.args[observed.args.indexOf("--tools") + 1], "read,grep,subagent_message");
+    const promptPath = observed.args[observed.args.indexOf("--append-system-prompt") + 1];
+    assert.equal(readFileSync(promptPath, "utf8"), "Only report findings.\n");
+    assert.equal(taskState(taskDirectory).agent, "scout");
+    assert.equal(taskState(taskDirectory).thinking, "medium");
+    await call({ action: "stop", id: launched.id });
+    await waitFor(() => !workerAlive(taskDirectory));
+  } finally {
+    if (registered) await registered.handlers.get("session_shutdown")({});
+    if (taskDirectory && workerAlive(taskDirectory)) {
+      enqueue(taskDirectory, { action: "stop" });
+      await waitFor(() => !workerAlive(taskDirectory));
+    }
+    for (const key of Object.keys(process.env)) {
+      if (!(key in previousEnvironment)) delete process.env[key];
+    }
+    Object.assign(process.env, previousEnvironment);
+    await fixtureState.clean();
   }
 });

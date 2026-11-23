@@ -15,7 +15,7 @@ export function writeJson(path, value) {
 
 export function sessionDirectory(sessionId, environment = process.env) {
   const root = environment.XDG_STATE_HOME || join(homedir(), ".local", "state");
-  return join(root, "pi", "subagents", createHash("sha256").update(sessionId).digest("hex"));
+  return join(root, "pi", "subagent", createHash("sha256").update(sessionId).digest("hex"));
 }
 
 export function initializeTask(directory, launch) {
@@ -25,7 +25,7 @@ export function initializeTask(directory, launch) {
   }
   writeJson(join(directory, "launch.json"), launch);
   writeJson(join(directory, "state.json"), {
-    id: launch.id, name: launch.name, status: "starting", cwd: launch.cwd,
+    id: launch.id, name: launch.name, agent: launch.agent?.name, status: "starting", cwd: launch.cwd,
     provider: launch.provider, model: launch.model, thinking: launch.thinking,
     createdAt: new Date().toISOString(),
   });

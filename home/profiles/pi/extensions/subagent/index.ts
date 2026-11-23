@@ -2,18 +2,21 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { discoverAgents, projectAgentDirectories } from "./agents.mjs";
 import { acquireWorker, childEnvironment, enqueue, initializeTask, notify, readJson, recordMessage, rejectInbox, sessionDirectory, taskDirectories, taskState, workerAlive, writeJson } from "./store.mjs";
 
 const extensionDirectory = dirname(fileURLToPath(import.meta.url));
 const parameters = Type.Object({
-  action: Type.Union(["launch", "list", "status", "result", "message", "stop"].map(action => Type.Literal(action))),
+  action: Type.Optional(Type.Union(["launch", "list", "status", "result", "message", "stop"].map(action => Type.Literal(action)), { description: "Default launch." })),
   id: Type.Optional(Type.String({ description: "Task ID, required except for launch/list." })),
-  name: Type.Optional(Type.String({ minLength: 1, maxLength: 80, description: "Short task label for launch." })),
-  prompt: Type.Optional(Type.String({ minLength: 1, description: "Self-contained task prompt. Name skills here when needed." })),
+  task: Type.Optional(Type.String({ minLength: 1, description: "Self-contained task for launch. Name skills here when needed." })),
+  name: Type.Optional(Type.String({ minLength: 1, maxLength: 80, description: "Short task label for launch. Defaults to the agent name or the task's first line." })),
+  agent: Type.Optional(Type.String({ minLength: 1, description: "Agent definition to launch with. Its model, thinking, tools, and system prompt apply unless overridden here." })),
+  confirmProjectAgents: Type.Optional(Type.Boolean({ description: "Ask before running project agent definitions from untrusted directories. Default true." })),
   cwd: Type.Optional(Type.String({ description: "Source working directory. Defaults to this session's directory." })),
   worktree: Type.Optional(Type.Union([Type.Boolean(), Type.String({ minLength: 1 })], { description: "false shares cwd (default); true calls worktree with cwd; a string passes a project or GitHub URL to worktree. Worktree owns fetching, revision, staged changes, and destination." })),
   provider: Type.Optional(Type.String()),
@@ -42,11 +45,44 @@ function extensionPath(name: string, fallback: string) {
 }
 
 function configuration() {
-  const path = join(configurationDirectory(), "subagents.json");
+  const path = join(configurationDirectory(), "subagent.json");
   return {
     executable: "pi", nodeExecutable: "node", worktreeExecutable: "worktree", maxConcurrent: 4,
     ...(existsSync(path) ? readJson(path) : {}),
   };
+}
+
+type Agent = { name: string; description: string; tools?: string[]; model?: string; thinking?: string; systemPrompt: string; source: "user" | "project"; filePath: string };
+
+function resolveAgent(cwd: string, name: string): Agent {
+  const { agents } = discoverAgents({ cwd, userDirectory: join(configurationDirectory(), "agents") }) as { agents: Agent[] };
+  const agent = agents.find(candidate => candidate.name === name);
+  if (!agent) {
+    const available = agents.map(candidate => `${candidate.name} (${candidate.source}): ${candidate.description}`).join("; ") || "none";
+    throw new Error(`Unknown agent "${name}". Available agents: ${available}`);
+  }
+  return agent;
+}
+
+// Agent files can name a model as "provider/id" or as a bare ID. Model IDs can
+// contain slashes, so a reference that is not a known provider/id pair is tried
+// as a bare ID. A bare ID must match exactly one available model, preferring
+// the parent's provider.
+async function resolveModel(context: ExtensionContext, reference: string) {
+  const separator = reference.indexOf("/");
+  if (separator > 0) {
+    const provider = reference.slice(0, separator);
+    const model = reference.slice(separator + 1);
+    if (context.modelRegistry.find(provider, model)) return { provider, model };
+  }
+  const available: { provider: string; id: string }[] = (await context.modelRegistry.getAvailable?.()) ?? [];
+  const candidates = available.filter(model => model.id === reference);
+  const preferred = candidates.filter(model => model.provider === context.model?.provider);
+  const matches = preferred.length ? preferred : candidates;
+  if (matches.length !== 1) {
+    throw new Error(matches.length ? `Model ${reference} is ambiguous: ${matches.map(model => `${model.provider}/${model.id}`).join(", ")}. Use provider/model.` : `Unknown model: ${reference}`);
+  }
+  return { provider: matches[0].provider, model: matches[0].id };
 }
 
 function launchWorker(directory: string, nodeExecutable: string) {
@@ -77,7 +113,7 @@ function output(directory: string, file: string, maximum = 16000) {
   return { path, text: contents.slice(-maximum), truncated: contents.length > maximum };
 }
 
-export default function subagents(pi: ExtensionAPI) {
+export default function subagent(pi: ExtensionAPI) {
   const childTask = process.env.PI_LOCAL_SUBAGENT_TASK;
   if (childTask) {
     pi.registerTool({
@@ -146,7 +182,7 @@ export default function subagents(pi: ExtensionAPI) {
         }
       }
       const active = directories.map(directory => taskState(directory)).filter(state => ["starting", "running"].includes(state.status));
-      context.ui.setStatus("subagents", active.length ? `${active.length} subagent${active.length === 1 ? "" : "s"} running` : undefined);
+      context.ui.setStatus("subagent", active.length ? `${active.length} subagent${active.length === 1 ? "" : "s"} running` : undefined);
     } catch (error) {
       if (context.hasUI) context.ui.notify(`Subagent monitor: ${String(error)}`, "error");
     } finally { scanning = false; }
@@ -171,53 +207,76 @@ export default function subagents(pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "subagent", label: "Subagent", parameters,
-    description: "Run a prompted Pi agent in the background, optionally through worktree. Available immediately. Actions: launch (name,prompt), list, status/result (id), message (id,text,mode), stop (id). Fresh context and inherited environment by default; model/provider/thinking inherit at launch. Completion and child messages wake this session automatically, so yield instead of polling. Use skills in the prompt, not role presets. Worktrees and edits are preserved, never merged or deleted automatically. No nested delegation. Only launch when the user authorized delegation.",
+    description: "Run a prompted Pi agent in the background, optionally through worktree. Available immediately. Actions: launch (task, optional agent/name; the default action), list, status/result (id), message (id,text,mode), stop (id). Fresh context and inherited environment by default; model/provider/thinking inherit at launch. Completion and child messages wake this session automatically, so yield instead of polling. agent selects a definition from .pi/agents in cwd and its parents up to $HOME (nearest wins), then ~/.pi/agent/agents. Worktrees and edits are preserved, never merged or deleted automatically. No nested delegation. Only launch when the user authorized delegation.",
     async execute(_callId, params, _signal, _onUpdate, currentContext) {
       const config = configuration();
       if (!root) throw new Error("Session has not started");
-      if (params.action === "list") return result(taskDirectories(root).map(directory => ({ ...taskState(directory), directory })));
-      if (params.action === "launch") {
-        if (!params.prompt?.trim() || !params.name?.trim()) throw new Error("launch requires name and prompt");
+      const action = params.action ?? "launch";
+      if (action === "list") return result(taskDirectories(root).map(directory => ({ ...taskState(directory), directory })));
+      if (action === "launch") {
+        if (!params.task?.trim()) throw new Error("launch requires task");
         capacity();
-        const provider = params.provider || currentContext.model?.provider;
-        const model = params.model || currentContext.model?.id;
+        const cwd = resolve(currentContext.cwd, params.cwd || ".");
+        let agent: Agent | undefined;
+        if (params.agent) {
+          agent = resolveAgent(cwd, params.agent);
+          if (agent.source === "project" && params.confirmProjectAgents !== false && currentContext.hasUI) {
+            // Pi's project trust covers the session's own .pi/agents directory,
+            // not definitions from other directories or their parents.
+            const trusted = currentContext.isProjectTrusted?.() ? projectAgentDirectories(currentContext.cwd)[0] : undefined;
+            if (!trusted || realpathSync(dirname(agent.filePath)) !== realpathSync(trusted)) {
+              const approved = await currentContext.ui.confirm("Run project-local agent?", `Source: ${agent.filePath}\n\nProject agents are controlled by the repository. Only continue for trusted repositories.`);
+              if (!approved) throw new Error(`Project agent ${agent.name} was not approved`);
+            }
+          }
+        }
+        const agentModel = !params.model && !params.provider && agent?.model ? await resolveModel(currentContext, agent.model) : undefined;
+        const provider = params.provider || agentModel?.provider || currentContext.model?.provider;
+        const model = params.model || agentModel?.model || currentContext.model?.id;
         if (!provider || !model || !currentContext.modelRegistry.find(provider, model)) throw new Error(`Unknown model: ${provider}/${model}. Use exact provider and model IDs.`);
+        // A model chosen by the agent keeps that model's default thinking level
+        // unless the agent or the call names one.
+        const thinking = params.thinking || agent?.thinking || (agentModel ? undefined : pi.getThinkingLevel());
         const id = randomUUID();
         const directory = join(root, id);
+        const name = (params.name || agent?.name || params.task.trim().split("\n")[0]).slice(0, 80);
         const launch = {
-          id, name: params.name, prompt: params.prompt,
-          cwd: resolve(currentContext.cwd, params.cwd || "."), worktree: params.worktree || false,
-          provider, model, thinking: params.thinking || pi.getThinkingLevel(),
+          id, name, task: params.task, cwd, worktree: params.worktree || false,
+          agent: agent && { name: agent.name, source: agent.source, filePath: agent.filePath },
+          tools: agent?.tools && [...new Set([...agent.tools, "subagent_message"])],
+          systemPromptPath: agent?.systemPrompt.trim() ? join(directory, "agent-prompt.md") : undefined,
+          provider, model, thinking,
           inheritEnvironment: params.inheritEnvironment !== false, environment: params.environment || {},
           timeoutSeconds: params.timeoutSeconds || 3600,
           executable: config.executable, worktreeExecutable: config.worktreeExecutable,
-          extensionPath: extensionPath("subagents/index.ts", join(extensionDirectory, "index.ts")),
+          extensionPath: extensionPath("subagent/index.ts", join(extensionDirectory, "index.ts")),
           direnvExtension: extensionPath("direnv.ts", join(extensionDirectory, "..", "direnv.ts")),
         };
         initializeTask(directory, launch);
-        enqueue(directory, { action: "message", text: params.prompt, mode: "followUp" });
+        if (launch.systemPromptPath) writeFileSync(launch.systemPromptPath, agent!.systemPrompt, { mode: 0o600 });
+        enqueue(directory, { action: "message", text: params.task, mode: "followUp" });
         launchWorker(directory, config.nodeExecutable);
         return result({ id, status: "starting", directory, instruction: "The child is running in the background. Completion or messages will wake this session; do not poll." });
       }
       const directory = taskDirectory(params.id);
-      if (params.action === "status") return result({ ...taskState(directory), directory });
-      if (params.action === "result") return result({ ...taskState(directory), answer: output(directory, "result.txt"), messages: output(directory, "messages.jsonl"), logs: join(directory, "events.jsonl"), stderr: join(directory, "stderr.log"), directory });
-      if (params.action === "message") {
+      if (action === "status") return result({ ...taskState(directory), directory });
+      if (action === "result") return result({ ...taskState(directory), answer: output(directory, "result.txt"), messages: output(directory, "messages.jsonl"), logs: join(directory, "events.jsonl"), stderr: join(directory, "stderr.log"), directory });
+      if (action === "message") {
         if (!params.text?.trim()) throw new Error("message requires text");
         capacity(directory);
         const id = enqueue(directory, { action: "message", text: params.text, mode: params.mode || "followUp" });
         launchWorker(directory, config.nodeExecutable);
         return result({ id, status: "queued", instruction: "Delivery acknowledgement is recorded in messages.jsonl. The child's reply will wake this session." });
       }
-      if (params.action === "stop") {
+      if (action === "stop") {
         const id = enqueue(directory, { action: "stop" });
         launchWorker(directory, config.nodeExecutable);
         return result({ id, status: "stop_requested", instruction: "Cancellation will be confirmed asynchronously. Changes and session are retained." });
       }
-      throw new Error(`Unknown action: ${params.action}`);
+      throw new Error(`Unknown action: ${action}`);
     },
   });
-  pi.registerCommand("subagents", {
+  pi.registerCommand("subagent", {
     description: "List this session's background agents, session files, and working directories",
     handler: async () => {
       if (!root) return;

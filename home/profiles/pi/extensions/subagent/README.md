@@ -1,9 +1,9 @@
-# Background subagents
+# Subagent
 
-The `subagent` tool is registered when Pi starts. There are no role definitions
-or activation tools. Supply a self-contained prompt and name skills in that
-prompt when needed. Each child starts a fresh conversation with normal project
-instructions and Pi resources.
+The `subagent` tool is registered when Pi starts. Supply a self-contained task
+and name skills in it when needed, optionally with an agent definition. Each
+child starts a fresh conversation with normal project instructions and Pi
+resources.
 
 ## Launch and manage
 
@@ -11,7 +11,7 @@ instructions and Pi resources.
 {
   "action": "launch",
   "name": "Investigate display settings",
-  "prompt": "Read the hyprctl skill and investigate the monitor configuration. Do not change files.",
+  "task": "Read the hyprctl skill and investigate the monitor configuration. Do not change files.",
   "worktree": false,
   "provider": "openai-codex",
   "model": "gpt-6.1-sol",
@@ -19,12 +19,13 @@ instructions and Pi resources.
 }
 ```
 
-Launch returns a task ID immediately. Provider, exact model ID, and thinking level
+`action` defaults to `launch`. `name` defaults to the agent name or the task's
+first line. Launch returns a task ID immediately. Provider, exact model ID, and thinking level
 default to the parent's selection at launch. The child checks availability and
 supported thinking levels before receiving the task. Unsupported settings fail
 rather than silently selecting a different model or thinking level.
 
-- `list` lists this parent session's tasks. `/subagents` displays the same list.
+- `list` lists this parent session's tasks. `/subagent` displays the same list.
 - `status` with `id` returns state, working directory, and child session path.
 - `result` with `id` returns bounded answer/message excerpts and full log paths.
 - `message` with `id` and `text` sends another prompt to the same session.
@@ -44,6 +45,42 @@ should end its turn; the parent replies through `message`. Replies remain in the
 child's session, and incoming messages are saved in the parent's transcript.
 Nested launch tools are not registered in children. This is an orchestration
 restriction, not a sandbox against a child launching processes through its shell.
+
+## Agent definitions
+
+`agent` names a definition in the same format as Pi's example subagent extension:
+
+```markdown
+---
+name: scout
+description: Fast codebase recon
+tools: read, grep, find, ls, bash
+model: claude-haiku-4-5
+thinking: low
+---
+Appended to the child's system prompt.
+```
+
+Definitions are read from these directories, from highest to lowest precedence:
+
+1. `.pi/agents/*.md` in `cwd`, then in each parent directory up to and including
+   `$HOME`. Outside `$HOME` only `cwd` itself is read. A nearer
+   directory overrides definitions with the same name further up. `cwd` does not
+   need to exist, so its existing parents still supply definitions.
+2. `~/.pi/agent/agents/*.md`, or `$PI_CODING_AGENT_DIR/agents`.
+
+`model` is `provider/id` or a bare ID that matches one available model, preferring
+the parent's provider. Explicit `provider`, `model`, and `thinking` parameters
+override the definition. A definition with a model but no thinking level keeps
+that model's default level; otherwise the parent's level applies. `tools`
+replaces the child's tool selection; `subagent_message` is always added so the
+child can still reach the parent.
+
+Project definitions are controlled by the repository. With a UI, launching one
+asks for confirmation unless the session's project is trusted and the definition
+comes from the nearest `.pi/agents` of the session's directory.
+`confirmProjectAgents: false` skips the question. Without a UI there is no
+confirmation.
 
 ## Worktrees
 
@@ -82,8 +119,8 @@ then-current parent environment and reapplies the stored overrides.
 
 ## Persistence and limits
 
-Tasks live under `$XDG_STATE_HOME/pi/subagents/<parent-session-hash>/`, defaulting
-to `~/.local/state/pi/subagents/`. Files are private to the user and include:
+Tasks live under `$XDG_STATE_HOME/pi/subagent/<parent-session-hash>/`, defaulting
+to `~/.local/state/pi/subagent/`. Files are private to the user and include:
 
 - `launch.json`, `state.json`, and durable message/notification queues.
 - `sessions/` for Pi session files, `result.txt` for the latest assistant answer.
@@ -107,7 +144,7 @@ messages queued during active work do not extend its deadline.
 At most four starting/running tasks per parent are admitted by default. Idle,
 completed sessions do not use active capacity.
 
-`~/.pi/agent/subagents.json`, or `$PI_CODING_AGENT_DIR/subagents.json`, configures
+`~/.pi/agent/subagent.json`, or `$PI_CODING_AGENT_DIR/subagent.json`, configures
 `executable`, `nodeExecutable`, `worktreeExecutable`, and `maxConcurrent`. Home
 Manager supplies absolute executable paths. Children load normal extensions and
 MCP servers with the user's permissions. Unsupported RPC dialogs are cancelled
@@ -116,5 +153,5 @@ and reported to the parent, never automatically approved.
 Test without model calls:
 
 ```sh
-node --test tests/pi-subagents.test.mjs tests/pi-direnv.test.mjs
+node --test tests/pi-subagent.test.mjs tests/pi-direnv.test.mjs
 ```
