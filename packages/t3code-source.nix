@@ -7,7 +7,7 @@
   t3code,
 }:
 let
-  version = "0.1.6";
+  version = "0.1.11";
   unwrapped = t3code.unwrapped.overrideAttrs (
     finalAttrs: previousAttrs: {
       inherit version;
@@ -15,7 +15,7 @@ let
         owner = "pingdotgg";
         repo = "t3code";
         tag = "v${version}";
-        hash = "sha256-GWO+/gJWLu9GUwZCbmrBYIVn9Y7N8PwXrjQYFLOtmWk=";
+        hash = "sha256-oI8gyTWFgtTmVK+0cVQaEcfO8EzxUUOW5s8JFG/z/U8=";
       };
       pnpmDeps = fetchPnpmDeps {
         pnpm = pnpm_11;
@@ -26,7 +26,7 @@ let
           pnpmWorkspaces
           ;
         fetcherVersion = 4;
-        hash = "sha256-gPQ9D1g2wV9htQuvxDK4EJJihF6sbras7q2O3XfCVUE=";
+        hash = "sha256-bq+hxFjUgRk0NYaMkz7rtpyQtQ3ora5J2efi9fiRk9k=";
       };
       # Replaces the nixpkgs update script, which targets the nixpkgs attribute.
       # Upstream publishes nightly prereleases often, so the GitHub releases API
