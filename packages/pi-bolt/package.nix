@@ -46,6 +46,8 @@ stdenv.mkDerivation {
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
+    # Pi-Bolt creates a trust lock file in the home directory on startup.
+    export HOME="$(mktemp --directory)"
     "$out/bin/pi" --help > help.txt
     grep -q 'AI coding assistant' help.txt
     "$out/bin/pi" --version | grep -F 'Pi-Bolt ${version}'
