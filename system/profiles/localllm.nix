@@ -9,6 +9,10 @@ let
       config.hardware.nvidia.package
     ];
     text = ''
+      # Strata refuses model folders under /var/lib unless they are inside HOME.
+      # It compares resolved paths, and with DynamicUser the state directory is
+      # a symbolic link into /var/lib/private, so HOME must be the resolved path.
+      STATE_DIRECTORY=$(realpath "$STATE_DIRECTORY")
       export HOME="$STATE_DIRECTORY"
       export XDG_CONFIG_HOME="$STATE_DIRECTORY/config"
       export XDG_CACHE_HOME="$STATE_DIRECTORY/cache"
