@@ -14,6 +14,18 @@ let
       export XDG_CACHE_HOME="$STATE_DIRECTORY/cache"
       runtime_directory="$STATE_DIRECTORY/runtime"
       model_config="$runtime_directory/strata-iq2_xs.json"
+      setup_version_file="$STATE_DIRECTORY/setup-version"
+
+      # Files and run configs from an older Strata may not match the new setup
+      # and engine, so a Strata update starts from an empty runtime folder.
+      # The model files in data/ stay.
+      setup_version=""
+      if [[ -f "$setup_version_file" ]]; then
+        setup_version=$(<"$setup_version_file")
+      fi
+      if [[ "$setup_version" != "${pkgs.strata.version}" ]]; then
+        rm --recursive --force "$runtime_directory"
+      fi
 
       mkdir --parents "$runtime_directory"
       cp --recursive --no-preserve=mode ${pkgs.strata}/share/strata/. "$runtime_directory/"
@@ -36,6 +48,7 @@ let
           --port 8080 \
           --no-browser \
           --no-start
+        echo "${pkgs.strata.version}" > "$setup_version_file"
       fi
 
       # Keep dictation non-thinking unless a client explicitly requests reasoning.
