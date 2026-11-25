@@ -7,7 +7,7 @@
   t3code,
 }:
 let
-  version = "0.1.11";
+  version = "0.1.12";
   unwrapped = t3code.unwrapped.overrideAttrs (
     finalAttrs: previousAttrs: {
       inherit version;
@@ -15,7 +15,7 @@ let
         owner = "pingdotgg";
         repo = "t3code";
         tag = "v${version}";
-        hash = "sha256-oI8gyTWFgtTmVK+0cVQaEcfO8EzxUUOW5s8JFG/z/U8=";
+        hash = "sha256-BeeKQGuTSeOejhzIFzpFLhVjuVRIc7eToWzGrHGNJqc=";
       };
       pnpmDeps = fetchPnpmDeps {
         pnpm = pnpm_11;
@@ -26,7 +26,7 @@ let
           pnpmWorkspaces
           ;
         fetcherVersion = 4;
-        hash = "sha256-bq+hxFjUgRk0NYaMkz7rtpyQtQ3ora5J2efi9fiRk9k=";
+        hash = "sha256-8MrqLkOu5wjprmkhZieZT+ZV/3D/azIPiJoFccoVFWQ=";
       };
       # Replaces the nixpkgs update script, which targets the nixpkgs attribute.
       # Upstream publishes nightly prereleases often, so the GitHub releases API
@@ -44,6 +44,9 @@ let
   );
   resourceMonitor = t3code.resourceMonitor.overrideAttrs {
     inherit (unwrapped) version src;
+    # nixpkgs pins this hash to its own t3code version, so update it whenever
+    # the version above changes.
+    cargoHash = "sha256-deTy3FFcOwhxZnEbWDXFGVFFoKUex434ADJQtchVzbs=";
   };
 in
 t3code.override {
