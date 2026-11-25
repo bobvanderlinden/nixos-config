@@ -7,19 +7,19 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "oauth2cli";
-  version = "0-unstable-2026-09-16";
+  version = "1.1.0-unstable-2026-11-25";
 
   src = fetchFromGitHub {
     owner = "bobvanderlinden";
     repo = finalAttrs.pname;
-    rev = "0de226159512052660dd944acaae82525a664bbb";
-    hash = "sha256-Vkccm84y25beXAzLj29NyvnaHrZu3E0B2SkjVDgDTjA=";
+    rev = "cd064b6e57ade098ac96b3af68394dd2aea32e4a";
+    hash = "sha256-D6714KiUMwtB7b6ptV+IWeX5IybtpCO3ylzc0brMDfY=";
   };
 
   nativeBuildInputs = [ deno ];
 
   outputHashMode = "recursive";
-  outputHash = "sha256-3S3jjEKA/0mayZgDKt5A1KUhOg5b9jNLeiuzhuKGF1g=";
+  outputHash = "sha256-qrswBwa5/n4sTgxgNgYR20AQHXiTmKEnMVI2Q49ijOo=";
   outputHashAlgo = "sha256";
 
   buildPhase = ''
