@@ -36,6 +36,15 @@ Rectangle {
     // Width of the popup. Override per widget.
     property real popupWidth: 320
 
+    // Tallest the popup may grow before its content scrolls. Defaults to the
+    // screen height minus the bar and a small gap.
+    property real maxPopupHeight: {
+        const screenHeight = root.barWindow?.screen?.height ?? 0;
+        if (screenHeight <= 0)
+            return Infinity;
+        return screenHeight - root.barWindow.implicitHeight - 16;
+    }
+
     // True while the popup is visible.
     readonly property bool popupOpen: popup.visible
 
@@ -115,7 +124,7 @@ Rectangle {
         }
 
         implicitWidth: root.popupWidth
-        implicitHeight: chrome.implicitHeight
+        implicitHeight: Math.min(chrome.implicitHeight, root.maxPopupHeight)
         color: "transparent"
 
         HoverHandler {
@@ -138,13 +147,37 @@ Rectangle {
             border.width: 1
             implicitHeight: contentLoader.implicitHeight + 24
 
-            Loader {
-                id: contentLoader
+            // Scrolls the content when it is taller than maxPopupHeight.
+            Flickable {
+                id: contentFlickable
                 anchors {
                     fill: parent
                     margins: 12
                 }
-                sourceComponent: root.popupContent
+                clip: true
+                contentWidth: width
+                contentHeight: contentLoader.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: contentHeight > height
+
+                Loader {
+                    id: contentLoader
+                    width: contentFlickable.width
+                    height: Math.max(implicitHeight, contentFlickable.height)
+                    sourceComponent: root.popupContent
+                }
+            }
+
+            Rectangle {
+                id: scrollIndicator
+                visible: contentFlickable.interactive
+                anchors.right: parent.right
+                anchors.rightMargin: 3
+                y: 12 + contentFlickable.visibleArea.yPosition * contentFlickable.height
+                width: 3
+                height: contentFlickable.visibleArea.heightRatio * contentFlickable.height
+                radius: 1.5
+                color: "#6272a4"
             }
         }
     }
