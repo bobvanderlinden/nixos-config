@@ -95,6 +95,11 @@ PanelWindow {
                 border.color: notification && notification.urgency === 2 ? "#ff5555" : "#44475a"
                 border.width: 1
 
+                FrostedGlass {
+                    anchors.fill: parent
+                    cornerRadius: parent.radius
+                }
+
                 Behavior on color { ColorAnimation { duration: 150 } }
 
                 // Progress bar draining from right → left (hidden when no timeout)

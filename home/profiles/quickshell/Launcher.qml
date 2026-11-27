@@ -195,6 +195,11 @@ PanelWindow {
         border.color: "#44475a"
         border.width: 1
 
+        FrostedGlass {
+            anchors.fill: parent
+            cornerRadius: parent.radius
+        }
+
         ColumnLayout {
             id: content
             anchors {

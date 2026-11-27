@@ -55,6 +55,11 @@ PopupWindow {
         border.color: root.notification?.urgency === 2 ? "#ff5555" : "#44475a"
         border.width: 1
 
+        FrostedGlass {
+            anchors.fill: parent
+            cornerRadius: parent.radius
+        }
+
         ColumnLayout {
             id: content
             anchors {
