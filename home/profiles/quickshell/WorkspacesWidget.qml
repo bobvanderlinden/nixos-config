@@ -121,6 +121,26 @@ Item {
                 color: AgentState.stateColor(agentState)
             }
 
+            ShaderEffect {
+                id: notificationRipple
+                anchors.fill: parent
+                visible: rippleAnimation.running
+                property vector2d dimensions: Qt.vector2d(width, height)
+                property real progress: 0
+                fragmentShader: "shaders/notification-ripple.frag.qsb"
+
+                NumberAnimation on progress {
+                    id: rippleAnimation
+                    running: false
+                    from: 0; to: 1; duration: 420
+                    easing.type: Easing.OutQuad
+                }
+            }
+
+            function pulseNotification() {
+                rippleAnimation.restart();
+            }
+
             // hypr-notify attaches its source window address as a D-Bus hint.
             Rectangle {
                 visible: root.workspaceHasNotification(workspace.id)
@@ -204,6 +224,7 @@ Item {
             notification: modelData
             workspaceItem: root.workspaceItemForWindowAddress(modelData.windowAddress)
             stackIndex: root.notificationStackIndex(modelData)
+            onVisibleChanged: if (visible) workspaceItem?.pulseNotification()
         }
     }
 }
