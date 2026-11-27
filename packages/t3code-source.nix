@@ -7,7 +7,7 @@
   t3code,
 }:
 let
-  version = "0.1.12";
+  version = "0.1.13";
   unwrapped = t3code.unwrapped.overrideAttrs (
     finalAttrs: previousAttrs: {
       inherit version;
@@ -15,7 +15,7 @@ let
         owner = "pingdotgg";
         repo = "t3code";
         tag = "v${version}";
-        hash = "sha256-BeeKQGuTSeOejhzIFzpFLhVjuVRIc7eToWzGrHGNJqc=";
+        hash = "sha256-Frk9YQmkR5MrIo0+eMmYqFkit/Y2tf3JkOXy1c6srbs=";
       };
       pnpmDeps = fetchPnpmDeps {
         pnpm = pnpm_11;
@@ -46,7 +46,7 @@ let
     inherit (unwrapped) version src;
     # nixpkgs pins this hash to its own t3code version, so update it whenever
     # the version above changes.
-    cargoHash = "sha256-deTy3FFcOwhxZnEbWDXFGVFFoKUex434ADJQtchVzbs=";
+    cargoHash = "sha256-QartZALjE2BxgfKcV3CJjtG6oSNE/Vcbz2ESx1UrRbk=";
   };
 in
 t3code.override {
