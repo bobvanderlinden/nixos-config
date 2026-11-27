@@ -126,8 +126,8 @@ in
       quietStartup = true;
       tuiMode = "regular";
       outputPad = 0;
-      defaultProvider = "anthropic";
-      defaultModel = "claude-opus-5-5";
+      defaultProvider = "openai-codex";
+      defaultModel = "gpt-6.2-sol";
       defaultThinkingLevel = "medium";
       defaultTools = [ "+codemode" ];
       # Strata serves Qwen with a 32768-token window (see system/profiles/localllm.nix).
