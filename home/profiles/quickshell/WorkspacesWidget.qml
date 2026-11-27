@@ -64,10 +64,52 @@ Item {
             .length;
     }
 
+    readonly property int focusedWorkspaceId: Hyprland.workspaces.values.find(workspace => workspace.focused)?.id ?? 0
+    property int previousWorkspaceId: 0
+
+    function workspaceBounds(workspaceId) {
+        for (let index = 0; index < workspaceRepeater.count; index += 1) {
+            const item = workspaceRepeater.itemAt(index);
+            if (item?.workspace.id !== workspaceId || !item.visible || item.width <= 0) continue;
+            const center = item.mapToItem(root, item.width / 2, item.height / 2);
+            return Qt.vector4d(center.x, center.y, item.width, item.height);
+        }
+        return null;
+    }
+
+    onFocusedWorkspaceIdChanged: {
+        const start = workspaceBounds(previousWorkspaceId);
+        const end = workspaceBounds(focusedWorkspaceId);
+        previousWorkspaceId = focusedWorkspaceId;
+        switchAnimation.stop();
+        if (!start || !end) return;
+        liquidHighlight.startRect = start;
+        liquidHighlight.endRect = end;
+        switchAnimation.start();
+    }
+
     Rectangle {
         anchors.fill: parent
         color: "#252535"
         radius: 4
+    }
+
+    ShaderEffect {
+        id: liquidHighlight
+        anchors.fill: parent
+        visible: switchAnimation.running
+        property vector2d dimensions: Qt.vector2d(width, height)
+        property vector4d startRect
+        property vector4d endRect
+        property real progress: 0
+        fragmentShader: "shaders/workspace-liquid.frag.qsb"
+
+        NumberAnimation on progress {
+            id: switchAnimation
+            running: false
+            from: 0; to: 1; duration: 250
+            easing.type: Easing.OutCubic
+        }
     }
 
     RowLayout {
@@ -92,7 +134,7 @@ Item {
             implicitHeight: repositoryText !== "" ? 26 : 22
             radius: 4
 
-            color: workspace.focused ? "#64727D"
+            color: workspace.focused ? (switchAnimation.running ? "transparent" : "#64727D")
                  : workspace.urgent  ? "#eb4d4b"
                                      : "transparent"
 
