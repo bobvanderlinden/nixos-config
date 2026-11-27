@@ -222,8 +222,9 @@ function extensionFixture() {
   const tools = new Map();
   const handlers = new Map();
   const messages = [];
-  register({ registerTool: tool => tools.set(tool.name, tool), registerCommand: () => {}, on: (event, handler) => handlers.set(event, handler), sendMessage: (message, options) => messages.push({ message, options }), getThinkingLevel: () => "medium" });
-  return { tools, handlers, messages };
+  const events = [];
+  register({ registerTool: tool => tools.set(tool.name, tool), registerCommand: () => {}, on: (event, handler) => handlers.set(event, handler), sendMessage: (message, options) => messages.push({ message, options }), getThinkingLevel: () => "medium", events: { emit: (name, data) => events.push({ name, data }) } });
+  return { tools, handlers, messages, events };
 }
 
 test("parent tool is registered immediately, with no activation tool", () => {
@@ -250,6 +251,10 @@ test("parent reconnects after reload, delivers child messages, and enforces capa
     const call = async parameters => JSON.parse((await registered.tools.get("subagent").execute("call", parameters, undefined, undefined, context)).content[0].text);
     const launched = await call({ action: "launch", name: "Investigate", task: "hold" });
     taskDirectory = launched.directory;
+    assert.deepEqual(registered.events.at(-1), {
+      name: "subagent:background-jobs",
+      data: { sessionId: "parent-session", jobs: [{ id: launched.id, wakesAgent: true }] },
+    });
     const launchSettings = readJson(join(taskDirectory, "launch.json"));
     assert.equal(launchSettings.extensionPath, join(configDirectory, "extensions", "subagent", "index.ts"));
     assert.equal(launchSettings.direnvExtension, join(configDirectory, "extensions", "direnv.ts"));
@@ -260,6 +265,7 @@ test("parent reconnects after reload, delivers child messages, and enforces capa
     notify(taskDirectory, "question", "Can I run the tests?");
     registered = extensionFixture();
     await registered.handlers.get("session_start")({}, context);
+    assert.deepEqual(registered.events.at(-1).data.jobs, [{ id: launched.id, wakesAgent: true }]);
     await waitFor(() => registered.messages.some(entry => entry.message.content.includes("Can I run the tests?")));
     const delivered = registered.messages.find(entry => entry.message.content.includes("Can I run the tests?"));
     assert.equal(delivered.options.triggerTurn, true);
@@ -273,6 +279,7 @@ test("parent reconnects after reload, delivers child messages, and enforces capa
     assert.match(answer.answer.text, /answer: reply/);
     await call({ action: "stop", id: launched.id });
     await waitFor(() => taskState(taskDirectory).status === "cancelled" && !workerAlive(taskDirectory));
+    await waitFor(() => registered.events.at(-1)?.data.jobs.length === 0);
   } finally {
     if (registered) await registered.handlers.get("session_shutdown")({});
     if (taskDirectory && workerAlive(taskDirectory)) {

@@ -183,6 +183,16 @@ export default function subagent(pi: ExtensionAPI) {
       }
       const active = directories.map(directory => taskState(directory)).filter(state => ["starting", "running"].includes(state.status));
       context.ui.setStatus("subagent", active.length ? `${active.length} subagent${active.length === 1 ? "" : "s"} running` : undefined);
+      const pending = new Set(active.map(state => state.id));
+      for (const directory of directories) {
+        if (readdirSync(join(directory, "inbox")).some(name => name.endsWith(".json"))) {
+          pending.add(taskState(directory).id);
+        }
+      }
+      pi.events.emit("subagent:background-jobs", {
+        sessionId: context.sessionManager.getSessionId(),
+        jobs: [...pending].map(id => ({ id, wakesAgent: true })),
+      });
     } catch (error) {
       if (context.hasUI) context.ui.notify(`Subagent monitor: ${String(error)}`, "error");
     } finally { scanning = false; }
@@ -256,6 +266,7 @@ export default function subagent(pi: ExtensionAPI) {
         if (launch.systemPromptPath) writeFileSync(launch.systemPromptPath, agent!.systemPrompt, { mode: 0o600 });
         enqueue(directory, { action: "message", text: params.task, mode: "followUp" });
         launchWorker(directory, config.nodeExecutable);
+        scan();
         return result({ id, status: "starting", directory, instruction: "The child is running in the background. Completion or messages will wake this session; do not poll." });
       }
       const directory = taskDirectory(params.id);
@@ -266,11 +277,13 @@ export default function subagent(pi: ExtensionAPI) {
         capacity(directory);
         const id = enqueue(directory, { action: "message", text: params.text, mode: params.mode || "followUp" });
         launchWorker(directory, config.nodeExecutable);
+        scan();
         return result({ id, status: "queued", instruction: "Delivery acknowledgement is recorded in messages.jsonl. The child's reply will wake this session." });
       }
       if (action === "stop") {
         const id = enqueue(directory, { action: "stop" });
         launchWorker(directory, config.nodeExecutable);
+        scan();
         return result({ id, status: "stop_requested", instruction: "Cancellation will be confirmed asynchronously. Changes and session are retained." });
       }
       throw new Error(`Unknown action: ${action}`);

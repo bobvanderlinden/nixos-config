@@ -71,7 +71,8 @@ PopupWidget {
                     property string workspaceId: (hyprToplevel?.workspace?.id ?? 0) > 0
                         ? hyprToplevel.workspace.id.toString() : ""
                     property string statusSummary: session.sessionDescription ?? session.description ?? ""
-                    property string displayText: statusSummary !== "" ? statusSummary
+                    property string repositoryText: session.repository ?? ""
+                    property string displayText: repositoryText === "" && statusSummary !== "" ? statusSummary
                         : (session.title !== "" ? session.title : "(unknown)")
                     property string currentDisplayStatus: AgentState.displayStatus(session)
                     property string currentColorState: AgentState.colorState(session)
@@ -104,6 +105,16 @@ PopupWidget {
                                 text: displayText
                                 color: canFocus ? "#f8f8f2" : "#6272a4"
                                 font.pixelSize: 12
+                                font.family: "SauceCodePro Nerd Font"
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                visible: repositoryText !== ""
+                                text: repositoryText
+                                color: "#a9a9bd"
+                                font.pixelSize: 10
                                 font.family: "SauceCodePro Nerd Font"
                                 elide: Text.ElideRight
                             }

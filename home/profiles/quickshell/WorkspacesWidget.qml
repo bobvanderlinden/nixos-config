@@ -12,7 +12,7 @@ Item {
     readonly property int notificationPopupWidth: 360
 
     implicitWidth: row.implicitWidth + 8
-    implicitHeight: 22
+    implicitHeight: row.implicitHeight
 
     function normalizedWindowAddress(windowAddress) {
         if (windowAddress === null || windowAddress === undefined || windowAddress === "") return "";
@@ -89,10 +89,11 @@ Item {
             property bool hasNotification: root.workspaceHasNotification(workspace.id)
             property var mostRecentAgent: root.workspaceMostRecentAgent(workspace.id)
             property string agentText: root.agentLabel(mostRecentAgent)
+            property string repositoryText: mostRecentAgent?.repository ?? ""
             implicitWidth: workspace.id > 0
                 ? (hasNotification ? root.notificationPopupWidth : (agentText !== "" ? 160 : 28))
                 : 0
-            implicitHeight: 22
+            implicitHeight: repositoryText !== "" ? 26 : 22
             radius: 4
 
             color: workspace.focused ? "#64727D"
@@ -142,6 +143,7 @@ Item {
                     left: parent.left
                     right: parent.right
                     verticalCenter: parent.verticalCenter
+                    verticalCenterOffset: repositoryText !== "" ? -1 : 0
                     leftMargin: 8
                     rightMargin: 8
                 }
@@ -156,16 +158,30 @@ Item {
                     font.bold: workspace.focused
                 }
 
-                Text {
+                ColumnLayout {
                     Layout.fillWidth: true
                     visible: agentText !== ""
-                    text: agentText
-                    // A focused button owns the text color. The state dot still shows agent state.
-                    color: workspace.focused
-                        ? "#ffffff"
-                        : AgentState.stateColor(mostRecentAgent ? AgentState.colorState(mostRecentAgent) : "idle")
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
+                    spacing: 0
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: agentText
+                        // A focused button owns the text color. The state dot still shows agent state.
+                        color: workspace.focused
+                            ? "#ffffff"
+                            : AgentState.stateColor(mostRecentAgent ? AgentState.colorState(mostRecentAgent) : "idle")
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: repositoryText !== ""
+                        text: repositoryText
+                        color: workspace.focused ? "#eeeeee" : "#a9a9bd"
+                        font.pixelSize: 9
+                        elide: Text.ElideRight
+                    }
                 }
             }
 

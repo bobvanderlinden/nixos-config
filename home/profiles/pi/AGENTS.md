@@ -29,7 +29,7 @@
 - When you have multiple tasks, read the related skill before each task.
 
 - Always refer to GitHub issues or PRs using links: [#123](https://github.com/{owner}/{repo}/pull/123)
-- For PR or issue work, set the session status label to "<repository>#<number> <action>" and keep it within 32 characters. For example: "nixos-config#482 update" or "api#104 review". Never use a generic label such as "Update PR".
+- If `set_session_task` is available, call it when starting or switching tasks, not for progress or completion. Use the proposed title for a new PR and the actual title for an existing PR or issue. Replace a proposed title only if the actual title differs. Pass `owner/repo` when the task is about a repository other than the one Pi started in.
 - Never approve/reject/comment a PR review. You may start a review, leave review comments, but never normal PR comments. Always let me handle submitting and let me review the comments you wrote.
 
 - Prefer writing for readers without conversation context. Explain behavior, constraints, and necessary actions, not the history of our decisions.

@@ -34,13 +34,14 @@ type BackgroundProcess = {
   endedAt?: number
   onCompletion: CompletionMode
   child: ChildProcess
+  sessionId: string
   stopReason?: StopReason
 }
 
-type ProcessSnapshot = Omit<BackgroundProcess, "child" | "stopReason">
+type ProcessSnapshot = Omit<BackgroundProcess, "child" | "sessionId" | "stopReason">
 
 function snapshot(entry: BackgroundProcess): ProcessSnapshot {
-  const { child: _child, stopReason: _stopReason, ...rest } = entry
+  const { child: _child, sessionId: _sessionId, stopReason: _stopReason, ...rest } = entry
   return rest
 }
 
@@ -123,7 +124,15 @@ export default function processExtension(pi: ExtensionAPI) {
     clearTimeout(timer)
   }
 
+  function emitBackgroundJobs(sessionId: string) {
+    const jobs = [...processes.values()]
+      .filter(entry => entry.sessionId === sessionId && entry.status === "running")
+      .map(entry => ({ id: entry.id, wakesAgent: entry.onCompletion === "wake" }))
+    pi.events.emit("process:background-jobs", { sessionId, jobs })
+  }
+
   function startProcess(
+    sessionId: string,
     cwd: string,
     params: {
       command: string
@@ -153,6 +162,7 @@ export default function processExtension(pi: ExtensionAPI) {
       outputPath,
       startedAt: Date.now(),
       onCompletion: params.onCompletion,
+      sessionId,
       child,
     }
     processes.set(id, entry)
@@ -171,17 +181,21 @@ export default function processExtension(pi: ExtensionAPI) {
       finished = true
       if (timeout) clearTimeout(timeout)
       Object.assign(entry, update, { endedAt: Date.now() })
-      if (entry.onCompletion === "silent" || entry.stopReason === "shutdown") return
-      const done = snapshot(entry)
-      pi.sendMessage(
-        {
-          customType: NOTIFICATION_TYPE,
-          content: `<process-notification>\n${describe(done)}\n</process-notification>`,
-          display: true,
-          details: done,
-        },
-        { deliverAs: "followUp", triggerTurn: entry.onCompletion === "wake" },
-      )
+      try {
+        if (entry.onCompletion === "silent" || entry.stopReason === "shutdown") return
+        const done = snapshot(entry)
+        pi.sendMessage(
+          {
+            customType: NOTIFICATION_TYPE,
+            content: `<process-notification>\n${describe(done)}\n</process-notification>`,
+            display: true,
+            details: done,
+          },
+          { deliverAs: "followUp", triggerTurn: entry.onCompletion === "wake" },
+        )
+      } finally {
+        emitBackgroundJobs(sessionId)
+      }
     }
 
     child.once("error", (error) => finish({ status: "failed", error: error.message }))
@@ -195,6 +209,7 @@ export default function processExtension(pi: ExtensionAPI) {
         entry.stopReason === "timeout" ? `Timed out after ${params.timeoutSeconds}s` : undefined
       finish({ status, exitCode, signal, ...(error ? { error } : {}) })
     })
+    emitBackgroundJobs(sessionId)
     return entry
   }
 
@@ -271,7 +286,7 @@ export default function processExtension(pi: ExtensionAPI) {
       return new Text(`${theme.fg("toolTitle", theme.bold("process_start "))}${theme.fg("muted", label)}`, 0, 0)
     },
     async execute(_toolCallId, params, _signal, _onUpdate, context) {
-      const entry = startProcess(context.cwd, {
+      const entry = startProcess(context.sessionManager.getSessionId(), context.cwd, {
         command: params.command,
         name: params.name ?? defaultName(params.command),
         onCompletion: params.onCompletion ?? "wake",
