@@ -70,11 +70,21 @@ class NotificationActions(unittest.IsolatedAsyncioTestCase):
         self.bus.disconnect()
         await self.bus.wait_for_disconnect()
 
-    async def start_helper(self):
-        environment = {**os.environ, "HYPR_WINDOW_ADDRESS": "", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(Path("packages/hypr-notify/src").resolve())}
+    async def start_helper(self, window_address=""):
+        environment = {**os.environ, "HYPR_WINDOW_ADDRESS": window_address, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(Path("packages/hypr-notify/src").resolve())}
         child = await asyncio.create_subprocess_exec(
-            sys.executable, "-c", "from hypr_notify import main; main()",
-            "--close-on-stdin", "--print-action", "--action", "yes", "Yes", "--action", "no", "No", "Test", "Question?",
+            sys.executable, "-c", """
+import asyncio
+import hypr_notify
+
+async def ignore_window_events(*args, **kwargs):
+    await asyncio.Future()
+
+hypr_notify.watch_hyprland_focus = ignore_window_events
+hypr_notify.subprocess.run = lambda *args, **kwargs: None
+hypr_notify.main()
+""",
+            "--verbose", "--close-on-stdin", "--print-action", "--action", "yes", "Yes", "--action", "no", "No", "Test", "Question?",
             env=environment, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         self.children.append(child)
@@ -82,10 +92,11 @@ class NotificationActions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(actions, ["default", "", "yes", "Yes", "no", "No"])
         return child, notification_id
 
-    async def finished(self, child):
+    async def finished(self, child, *, focused=False):
         await asyncio.wait_for(child.wait(), 3)
         output, errors = await asyncio.gather(child.stdout.read(), child.stderr.read())
         self.assertEqual(child.returncode, 0, errors.decode())
+        self.assertEqual(b"Focusing window" in errors, focused, errors.decode())
         return output.decode().strip()
 
     async def test_answer_button_returns_key_and_closes_notification(self):
@@ -114,11 +125,16 @@ class NotificationActions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.finished(child), "")
         self.assertEqual(await self.daemon.closed.get(), notification_id)
 
-    async def test_desktop_dismissal_returns_no_answer(self):
-        child, notification_id = await self.start_helper()
+    async def test_desktop_dismissal_does_not_focus_window(self):
+        child, notification_id = await self.start_helper(window_address="123")
         self.daemon.NotificationClosed(notification_id, 2)
         self.assertEqual(await self.finished(child), "")
         self.assertTrue(self.daemon.closed.empty())
+
+    async def test_default_action_focuses_window(self):
+        child, notification_id = await self.start_helper(window_address="123")
+        self.daemon.ActionInvoked(notification_id, "default")
+        self.assertEqual(await self.finished(child, focused=True), "default")
 
     async def test_no_window_does_not_exit_before_an_answer(self):
         child, notification_id = await self.start_helper()

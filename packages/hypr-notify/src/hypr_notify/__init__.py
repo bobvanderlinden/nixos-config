@@ -26,7 +26,6 @@ class WindowEvent(enum.Enum):
 NOTIFICATIONS_BUS = "org.freedesktop.Notifications"
 NOTIFICATIONS_PATH = "/org/freedesktop/Notifications"
 NOTIFICATIONS_IFACE = "org.freedesktop.Notifications"
-NOTIFICATION_CLOSED_BY_USER = 2
 
 
 async def send_notification(
@@ -173,7 +172,6 @@ async def _main() -> None:
     action_event: asyncio.Event = asyncio.Event()
     close_event: asyncio.Event = asyncio.Event()
     invoked_action: list[str] = []
-    closed_by_user = False
 
     def on_action_invoked(message_notification_id: int, action_key: str) -> None:
         if message_notification_id == notification_id:
@@ -183,11 +181,9 @@ async def _main() -> None:
             action_event.set()
 
     def on_notification_closed(message_notification_id: int, reason: int) -> None:
-        nonlocal closed_by_user
         if message_notification_id == notification_id:
             if args.verbose:
                 print(f"Notification closed, reason: {reason}", file=sys.stderr)
-            closed_by_user = reason == NOTIFICATION_CLOSED_BY_USER
             close_event.set()
             action_event.set()  # unblock waiter if closed without action
 
@@ -274,10 +270,8 @@ async def _main() -> None:
     if invoked_action and args.print_action:
         print(invoked_action[0], flush=True)
 
-    # Answer buttons do not steal focus from the current window.
-    action_invoked = bool(invoked_action and invoked_action[0] == "default")
-    should_focus_window = action_invoked or closed_by_user
-    if should_focus_window and window_address:
+    # Only clicking the notification body requests focus.
+    if window_address and invoked_action and invoked_action[0] == "default":
         if args.verbose:
             print(f"Focusing window {window_address}", file=sys.stderr)
         subprocess.run(  # noqa: S603
