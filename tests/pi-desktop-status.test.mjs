@@ -79,6 +79,7 @@ test("parent completion still sends a desktop notification and plays the coin so
   assert.equal(state.effects[0][1], "coin");
   assert.equal(state.effects[1][0], "spawn");
   assert.equal(state.effects[1][1], "hypr-notify");
+  assert.deepEqual(Array.from(state.effects[1][2]).slice(4), ["--bell", "--", "Test session"]);
 });
 
 for (const mode of ["rpc", "json", "print", undefined]) {

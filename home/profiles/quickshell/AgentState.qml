@@ -11,7 +11,7 @@ import QtQuick
 //   statebus-sub.sock  — subscribers receive a full state replay on connect, then live updates
 //
 // Each message is a newline-delimited JSON object:
-//   { type: "update", key, windowAddress, state, agentStatus, title, label, repository, cwd, sessionStatus, sessionDescription, todos }
+//   { type: "update", key, windowAddress, state, agentStatus, title, label, repository, cwd, sessionStatus, todos }
 //   { type: "remove", key }
 //
 // One entry per key is exposed in `sessions`.
@@ -20,10 +20,10 @@ Singleton {
     id: root
 
     // One entry per published key:
-    // [{ windowAddress, agentStatus, title, label, repository, cwd, sessionStatus, sessionDescription, updatedAt, todos }, ...]
+    // [{ windowAddress, agentStatus, title, label, repository, cwd, sessionStatus, updatedAt, todos }, ...]
     property var sessions: []
 
-    // Internal: key → { windowAddress, agentStatus, title, label, repository, cwd, sessionStatus, sessionDescription, updatedAt, todos }
+    // Internal: key → { windowAddress, agentStatus, title, label, repository, cwd, sessionStatus, updatedAt, todos }
     property var sessionMap: ({})
 
     function isKnownState(state) {
@@ -136,8 +136,6 @@ Singleton {
                             cwd:                obj.cwd ?? "",
                             sessionStatus:      obj.sessionStatus ?? null,
                             sessionState:       obj.sessionState ?? null,
-                            sessionDescription: obj.sessionDescription ?? obj.description ?? "",
-                            description:        obj.description ?? "",
                             // A legacy publisher has no ordering data. Do not let its
                             // replay time outrank a publisher that supplied one.
                             updatedAt:          typeof obj.updatedAt === "number" ? obj.updatedAt : 0,

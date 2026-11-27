@@ -70,10 +70,8 @@ PopupWidget {
                     }
                     property string workspaceId: (hyprToplevel?.workspace?.id ?? 0) > 0
                         ? hyprToplevel.workspace.id.toString() : ""
-                    property string statusSummary: session.sessionDescription ?? session.description ?? ""
                     property string repositoryText: session.repository ?? ""
-                    property string displayText: repositoryText === "" && statusSummary !== "" ? statusSummary
-                        : (session.title !== "" ? session.title : "(unknown)")
+                    property string displayText: session.title || "(unknown)"
                     property string currentDisplayStatus: AgentState.displayStatus(session)
                     property string currentColorState: AgentState.colorState(session)
 

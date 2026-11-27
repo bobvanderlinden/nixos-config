@@ -4,52 +4,6 @@ import { basename } from "node:path"
 
 const NOTIFY_TIMEOUT_MS = 2_000
 const FALLBACK_NOTIFY_ID = 42424242
-const MAX_DESCRIPTION_LENGTH = 240
-const STORE_SYMBOL = Symbol.for("bobvanderlinden.pi.sessionStatusStore")
-
-type SessionStatusName = "working" | "waiting" | "done" | "error" | "idle"
-
-type SessionStatusInfo = {
-  status: SessionStatusName
-  description: string
-}
-
-type SessionStatusStore = {
-  get(): SessionStatusInfo | null
-}
-
-type GlobalWithSessionStatusStore = typeof globalThis & {
-  [STORE_SYMBOL]?: SessionStatusStore
-}
-
-function getSessionStatusInfo(): SessionStatusInfo | null {
-  return ((globalThis as GlobalWithSessionStatusStore)[STORE_SYMBOL]?.get() ?? null)
-}
-
-function statusLabel(status: SessionStatusName): string {
-  switch (status) {
-    case "working":
-      return "Working"
-    case "waiting":
-      return "Waiting"
-    case "done":
-      return "Done"
-    case "error":
-      return "Error"
-    case "idle":
-      return "Idle"
-  }
-}
-
-function truncateText(text: string, maxLength = MAX_DESCRIPTION_LENGTH): string {
-  const normalizedText = text.replace(/\s+/g, " ").trim()
-  if (normalizedText.length <= maxLength) return normalizedText
-  return `${normalizedText.slice(0, maxLength - 1).trimEnd()}…`
-}
-
-function formatStatusInfo(statusInfo: SessionStatusInfo): string {
-  return `${statusLabel(statusInfo.status)} — ${statusInfo.description}`
-}
 
 function deriveNotifyId(text: string): number {
   let notifyId = 0
@@ -65,43 +19,6 @@ function sessionKey(context: ExtensionContext): string {
 
 function sessionTitle(pi: ExtensionAPI, context: ExtensionContext): string {
   return pi.getSessionName() ?? basename(context.cwd) ?? ""
-}
-
-function textFromContent(content: unknown): string {
-  if (typeof content === "string") return content
-  if (!Array.isArray(content)) return ""
-
-  return content
-    .map((part) => {
-      if (typeof part === "string") return part
-      if (!part || typeof part !== "object") return ""
-      const maybeText = (part as { text?: unknown }).text
-      return typeof maybeText === "string" ? maybeText : ""
-    })
-    .filter(Boolean)
-    .join(" ")
-}
-
-function latestUserPrompt(context: ExtensionContext): string {
-  const entries = context.sessionManager.getBranch()
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]
-    if (entry.type !== "message" || entry.message.role !== "user") continue
-    const text = textFromContent(entry.message.content)
-    if (text.trim()) return text
-  }
-  return ""
-}
-
-function fallbackDescription(pi: ExtensionAPI, context: ExtensionContext): string {
-  return sessionTitle(pi, context) || latestUserPrompt(context) || "Session is idle"
-}
-
-function notificationBody(pi: ExtensionAPI, context: ExtensionContext): string {
-  const statusInfo = getSessionStatusInfo()
-  if (statusInfo) return truncateText(formatStatusInfo(statusInfo))
-
-  return truncateText(`${statusLabel("idle")} — ${fallbackDescription(pi, context)}`)
 }
 
 async function isWindowFocused(pi: ExtensionAPI): Promise<boolean> {
@@ -126,7 +43,6 @@ async function sendDesktopNotification(
   pi: ExtensionAPI,
   notifyId: number,
   summary: string,
-  body: string,
   bell: boolean,
 ) {
   if (bell) {
@@ -135,7 +51,7 @@ async function sendDesktopNotification(
 
   const argumentsList = ["--app-name", "Pi", "--replace-id", String(notifyId)]
   if (bell) argumentsList.push("--bell")
-  argumentsList.push(summary, body)
+  argumentsList.push("--", summary)
 
   // hypr-notify must keep running so it can receive the D-Bus action signal
   // when the notification is clicked. pi.exec would wait for it and time out.
@@ -160,8 +76,7 @@ export default function (pi: ExtensionAPI) {
     await sendDesktopNotification(
       pi,
       deriveNotifyId(key),
-      "Pi session status",
-      notificationBody(pi, context),
+      sessionTitle(pi, context),
       true,
     )
   })
