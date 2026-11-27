@@ -128,6 +128,12 @@ Item {
             // Hide special workspaces (scratchpad etc. have negative IDs)
             visible: workspace.id > 0
             property var mostRecentAgent: root.workspaceMostRecentAgent(workspace.id)
+            readonly property string agentState: mostRecentAgent ? AgentState.colorState(mostRecentAgent) : ""
+            readonly property bool agentWorking: agentState === "working" || agentState === "busy" || agentState === "retry"
+            onAgentWorkingChanged: {
+                if (agentWorking) agentSweepAnimation.restart();
+                else agentSweepAnimation.stop();
+            }
             property string agentText: root.agentLabel(mostRecentAgent)
             property string repositoryText: mostRecentAgent?.repository ?? ""
             implicitWidth: workspace.id > 0 ? (agentText !== "" ? 160 : 28) : 0
@@ -149,9 +155,24 @@ Item {
                 radius: 1.5
             }
 
+            ShaderEffect {
+                anchors.fill: parent
+                visible: agentState === "waiting" || agentSweepAnimation.running
+                property vector2d dimensions: Qt.vector2d(width, height)
+                property real progress: 0
+                property real waiting: agentState === "waiting" ? 1 : 0
+                fragmentShader: "shaders/agent-sweep.frag.qsb"
+
+                NumberAnimation on progress {
+                    id: agentSweepAnimation
+                    running: false
+                    from: 0; to: 1; duration: 500
+                    easing.type: Easing.InOutQuad
+                }
+            }
+
             // An agent belongs to this workspace via its Hyprland window.
             Rectangle {
-                property string agentState: mostRecentAgent ? AgentState.colorState(mostRecentAgent) : ""
                 visible: agentState !== ""
                 anchors.top: parent.top
                 anchors.right: parent.right
