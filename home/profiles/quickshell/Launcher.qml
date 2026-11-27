@@ -145,11 +145,14 @@ PanelWindow {
     }
 
     onVisibleChanged: {
-        if (!visible)
+        if (!visible) {
+            revealAnimation.stop();
             return;
+        }
         searchInput.text = "";
         updateItems();
         searchInput.forceActiveFocus();
+        revealAnimation.restart();
     }
 
     Connections {
@@ -194,6 +197,22 @@ PanelWindow {
         radius: 10
         border.color: "#44475a"
         border.width: 1
+
+        property real revealProgress: 1
+        layer.enabled: revealAnimation.running
+        layer.effect: ShaderEffect {
+            property var source
+            property vector2d dimensions: Qt.vector2d(width, height)
+            property real progress: panel.revealProgress
+            fragmentShader: "shaders/launcher-dissolve.frag.qsb"
+        }
+
+        NumberAnimation on revealProgress {
+            id: revealAnimation
+            running: false
+            from: 0; to: 1; duration: 230
+            easing.type: Easing.OutQuad
+        }
 
         FrostedGlass {
             anchors.fill: parent
