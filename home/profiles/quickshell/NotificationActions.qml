@@ -7,8 +7,17 @@ Flow {
     readonly property var labeledActions: (notification?.actions ?? [])
         .filter(action => (action.text ?? "").trim() !== "")
 
+    readonly property font labelFont: Qt.font({ pixelSize: 11, bold: true })
+    readonly property real preferredWidth: labeledActions.reduce((width, action, index) =>
+        width + (index > 0 ? spacing : 0) + labelMetrics.advanceWidth(action.text) + 20, 0)
+
     spacing: 6
     visible: labeledActions.length > 0
+
+    FontMetrics {
+        id: labelMetrics
+        font: root.labelFont
+    }
 
     Repeater {
         model: root.labeledActions
@@ -33,8 +42,7 @@ Flow {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: "#f8f8f2"
-                font.pixelSize: 11
-                font.bold: true
+                font: root.labelFont
             }
 
             MouseArea {

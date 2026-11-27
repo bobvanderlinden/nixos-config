@@ -15,11 +15,17 @@ PopupWindow {
     visible: notification !== null && workspaceItem !== null
     anchor.item: root.workspaceItem
     anchor.adjustment: PopupAdjustment.Flip
-    // Stack notifications upward from the bottom bar, leaving a 4px gap.
-    anchor.rect: Qt.rect(0, -4 - root.stackIndex * (root.implicitHeight + 8), 1, 1)
+    // Reserve the gap below the card for its entrance without moving the popup.
+    readonly property int entranceOffset: 4
+    anchor.rect: Qt.rect(0, -root.stackIndex * (card.implicitHeight + 8), 1, 1)
 
-    implicitWidth: root.workspaceItem?.width ?? 360
-    implicitHeight: card.implicitHeight
+    readonly property int maximumWidth: 360
+    readonly property int contentPadding: 8
+    implicitWidth: Math.max(workspaceItem?.width ?? 0, Math.min(maximumWidth, Math.ceil(
+        Math.max(messageText.implicitWidth + dismissButton.implicitWidth + messageRow.spacing,
+                 notificationActions.preferredWidth) + 2 * contentPadding
+    )))
+    implicitHeight: card.implicitHeight + entranceOffset
     color: "transparent"
 
     property var retainedNotification: null
@@ -29,10 +35,21 @@ PopupWindow {
     }
     Component.onDestruction: if (retainedNotification) retainedNotification.releaseView()
 
+    ParallelAnimation {
+        running: root.visible
+
+        NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic }
+        NumberAnimation { target: card; property: "scale"; from: 0.96; to: 1; duration: 160; easing.type: Easing.OutCubic }
+        NumberAnimation { target: card; property: "y"; from: root.entranceOffset; to: 0; duration: 160; easing.type: Easing.OutCubic }
+    }
+
     Rectangle {
         id: card
-        anchors.fill: parent
-        implicitHeight: content.implicitHeight + 16
+        width: parent.width
+        height: implicitHeight
+        implicitHeight: content.implicitHeight + 2 * root.contentPadding
+        opacity: 0
+        transformOrigin: Item.BottomLeft
         radius: 12
         color: "#b31e1e2e"
         border.color: root.notification?.urgency === 2 ? "#ff5555" : "#44475a"
@@ -44,15 +61,17 @@ PopupWindow {
                 left: parent.left
                 right: parent.right
                 top: parent.top
-                margins: 8
+                margins: root.contentPadding
             }
             spacing: 6
 
             RowLayout {
+                id: messageRow
                 Layout.fillWidth: true
                 spacing: 6
 
                 Text {
+                    id: messageText
                     Layout.fillWidth: true
                     text: (root.notification?.body ?? "").trim() !== ""
                         ? root.notification.body
@@ -65,21 +84,33 @@ PopupWindow {
                     textFormat: Text.StyledText
                 }
 
-                Text {
+                Rectangle {
+                    id: dismissButton
                     Layout.alignment: Qt.AlignTop
-                    text: "✕"
-                    color: "#6272a4"
-                    font.pixelSize: 11
+                    implicitWidth: 20
+                    implicitHeight: 20
+                    radius: 10
+                    color: dismissArea.containsMouse ? "#ff5555" : "transparent"
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "✕"
+                        color: dismissArea.containsMouse ? "#1e1e2e" : "#a9a9bd"
+                        font.pixelSize: 11
+                    }
 
                     MouseArea {
+                        id: dismissArea
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: if (root.notification) root.notification.dismiss()
+                        onClicked: root.notification?.dismiss()
                     }
                 }
             }
 
             NotificationActions {
+                id: notificationActions
                 Layout.fillWidth: true
                 notification: root.notification
             }
@@ -89,9 +120,7 @@ PopupWindow {
             anchors.fill: parent
             z: -1
             cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                if (root.notification) root.notification.activate();
-            }
+            onClicked: root.notification?.activate()
         }
     }
 }

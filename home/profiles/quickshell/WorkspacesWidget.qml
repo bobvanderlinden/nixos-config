@@ -9,7 +9,6 @@ Item {
     id: root
 
     property var barWindow: null
-    readonly property int notificationPopupWidth: 360
 
     implicitWidth: row.implicitWidth + 8
     implicitHeight: row.implicitHeight
@@ -86,13 +85,10 @@ Item {
 
             // Hide special workspaces (scratchpad etc. have negative IDs)
             visible: workspace.id > 0
-            property bool hasNotification: root.workspaceHasNotification(workspace.id)
             property var mostRecentAgent: root.workspaceMostRecentAgent(workspace.id)
             property string agentText: root.agentLabel(mostRecentAgent)
             property string repositoryText: mostRecentAgent?.repository ?? ""
-            implicitWidth: workspace.id > 0
-                ? (hasNotification ? root.notificationPopupWidth : (agentText !== "" ? 160 : 28))
-                : 0
+            implicitWidth: workspace.id > 0 ? (agentText !== "" ? 160 : 28) : 0
             implicitHeight: repositoryText !== "" ? 26 : 22
             radius: 4
 
