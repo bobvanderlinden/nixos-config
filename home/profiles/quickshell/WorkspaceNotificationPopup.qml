@@ -35,30 +35,30 @@ PopupWindow {
     }
     Component.onDestruction: if (retainedNotification) retainedNotification.releaseView()
 
-    ParallelAnimation {
-        running: root.visible
+    ShaderEffect {
+        id: bubble
+        anchors.fill: parent
+        property vector2d dimensions: Qt.vector2d(width, height)
+        property real buttonWidth: root.stackIndex === 0 ? (root.workspaceItem?.width ?? width) : width
+        property real buttonGap: root.entranceOffset
+        property real progress: 0
+        property real urgent: root.notification?.urgency === 2 ? 1 : 0
+        fragmentShader: "shaders/workspace-glass-bubble.frag.qsb"
 
-        NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic }
-        NumberAnimation { target: card; property: "scale"; from: 0.96; to: 1; duration: 160; easing.type: Easing.OutCubic }
-        NumberAnimation { target: card; property: "y"; from: root.entranceOffset; to: 0; duration: 160; easing.type: Easing.OutCubic }
+        NumberAnimation on progress {
+            running: root.visible
+            from: 0; to: 1; duration: 320
+            easing.type: Easing.InOutSine
+        }
     }
 
-    Rectangle {
+    Item {
         id: card
         width: parent.width
         height: implicitHeight
         implicitHeight: content.implicitHeight + 2 * root.contentPadding
-        opacity: 0
-        transformOrigin: Item.BottomLeft
-        radius: 12
-        color: "#b31e1e2e"
-        border.color: root.notification?.urgency === 2 ? "#ff5555" : "#44475a"
-        border.width: 1
-
-        FrostedGlass {
-            anchors.fill: parent
-            cornerRadius: parent.radius
-        }
+        opacity: Math.max(0, Math.min(1, (bubble.progress - 0.40) / 0.36))
+        enabled: opacity >= 1
 
         ColumnLayout {
             id: content
