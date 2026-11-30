@@ -7,7 +7,7 @@
 }:
 let
   pname = "git-xargs";
-  version = "0.1.16";
+  version = "0.1.19";
 in
 buildGoModule {
   inherit pname version;
@@ -15,9 +15,9 @@ buildGoModule {
     owner = "gruntwork-io";
     repo = pname;
     rev = "v${version}";
-    hash = "sha256-43HXWV5qrzZL0exsNtpYhJj/wvEWIw8tX5JGdHIZYhY=";
+    hash = "sha256-3WVRhWJ8p2COcnjaO1v1AV63RLTgeSRm259B1Wn2gkw=";
   };
-  vendorHash = "sha256-PsNCZRz+iUuZN5YUhkitItvx2SQMvTX/t8L/XthwaQs=";
+  vendorHash = "sha256-oEC0p6AGbJ4lp48wBwKOsdA5BIqk4m3sY1vdyS7i21U=";
   doCheck = false;
   passthru.updateScript = nix-update-script { extraArgs = [ "--flake" ]; };
   # nativeCheckInputs = [ git ];
