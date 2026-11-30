@@ -72,14 +72,15 @@ PanelWindow {
     function updateItems() {
         const normalizedQuery = normalize(query);
         const isGithubSearch = normalizedQuery === "gh" || normalizedQuery.startsWith("gh ");
-        const searchQuery = isGithubSearch ? normalizedQuery.slice(2).trim() : normalizedQuery;
+        const searchQuery = isGithubSearch ? normalizedQuery.slice(2).trim() : query;
         const activeProviders = isGithubSearch ? [githubProvider] : providers;
         const providerItems = [];
         for (const provider of activeProviders)
             providerItems.push(...provider.items(searchQuery));
 
+        const normalizedSearchQuery = normalize(searchQuery);
         items = providerItems
-            .map((item, index) => ({ item, index, score: score(item, searchQuery) }))
+            .map((item, index) => ({ item, index, score: score(item, normalizedSearchQuery) }))
             .filter(result => result.score >= 0)
             .sort((first, second) => (second.item.priority || 0) - (first.item.priority || 0)
                 || second.score - first.score
@@ -117,13 +118,6 @@ PanelWindow {
         if (!item.keepOpen)
             close();
         item.activate();
-    }
-
-    function executeCommand() {
-        if (query.trim().length === 0)
-            return;
-        close();
-        shellCommandProvider.execute(query);
     }
 
     function showCompletions() {
@@ -244,7 +238,7 @@ PanelWindow {
                 }
 
                 onTextChanged: root.query = text
-                onAccepted: root.executeCommand()
+                onAccepted: root.activateCurrent()
 
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Tab) {

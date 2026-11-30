@@ -54,7 +54,7 @@ QtObject {
             icon: "",
             glyph: ">_",
             keywords: [],
-            priority: 1,
+            priority: -1,
             activate: () => root.execute(query),
         };
         if (!completionsVisible || completedQuery !== query)
