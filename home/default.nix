@@ -809,7 +809,7 @@ in
         # See https://github.com/nix-community/home-manager/issues/4744
         version = "1";
         editor = "code --wait";
-        aliases.wait-ci = "!gh pr checks --watch";
+        aliases.wait-ci = "!exec ${pkgs.python3}/bin/python3 ${./gh-wait-ci.py} \"$@\"";
       };
     };
     programs.gh-dash.enable = true;
