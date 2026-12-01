@@ -13,7 +13,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nix-index-database.url = "github:nix-community/nix-index-database";
-    determinate.url = "https://flakehub.com/f/DeterminateSystems/determinate/*";
+    # Update alongside the daemon version in packages/determinate-nixd/package.nix.
+    determinate-nix.url = "https://flakehub.com/f/DeterminateSystems/nix-src/*";
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -280,7 +281,10 @@
         };
         inherit (lanzaboote.nixosModules) lanzaboote;
         inherit (sops-nix.nixosModules) sops;
-        determinate = inputs.determinate.nixosModules.default;
+        determinate = { pkgs, ... }: {
+          imports = [ ./system/modules/determinate-nixd.nix ];
+          nix.package = inputs.determinate-nix.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        };
         # inherit (nix-index-database.nixosModules) nix-index;
         nix-index-database-home-manager = {
           home-manager.sharedModules = [ nix-index-database.homeModules.nix-index ];
