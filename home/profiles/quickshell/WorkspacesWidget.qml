@@ -10,6 +10,9 @@ Item {
 
     property var barWindow: null
 
+    readonly property HyprlandMonitor monitor: Hyprland.monitors.values.find(monitor => monitor.name === barWindow?.screen?.name) ?? null
+    readonly property int activeWorkspaceId: monitor?.activeWorkspace?.id ?? 0
+
     implicitWidth: row.implicitWidth + 8
     implicitHeight: row.implicitHeight
 
@@ -51,7 +54,7 @@ Item {
         const workspaceId = workspaceIdForWindowAddress(windowAddress);
         for (let index = 0; index < workspaceRepeater.count; index += 1) {
             const item = workspaceRepeater.itemAt(index);
-            if (item?.workspace?.id === workspaceId) return item;
+            if (item?.workspace?.id === workspaceId && item.visible) return item;
         }
         return null;
     }
@@ -64,7 +67,6 @@ Item {
             .length;
     }
 
-    readonly property int focusedWorkspaceId: Hyprland.workspaces.values.find(workspace => workspace.focused)?.id ?? 0
     property int previousWorkspaceId: 0
 
     function workspaceBounds(workspaceId) {
@@ -77,10 +79,10 @@ Item {
         return null;
     }
 
-    onFocusedWorkspaceIdChanged: {
+    onActiveWorkspaceIdChanged: {
         const start = workspaceBounds(previousWorkspaceId);
-        const end = workspaceBounds(focusedWorkspaceId);
-        previousWorkspaceId = focusedWorkspaceId;
+        const end = workspaceBounds(activeWorkspaceId);
+        previousWorkspaceId = activeWorkspaceId;
         switchAnimation.stop();
         if (!start || !end) return;
         liquidHighlight.startRect = start;
@@ -125,8 +127,9 @@ Item {
             required property var modelData
             property var workspace: modelData
 
-            // Hide special workspaces (scratchpad etc. have negative IDs)
-            visible: workspace.id > 0
+            // Special workspaces such as scratchpads have negative IDs.
+            visible: workspace.id > 0 && root.monitor !== null && workspace.monitor === root.monitor
+            readonly property bool active: workspace.id === root.activeWorkspaceId
             property var mostRecentAgent: root.workspaceMostRecentAgent(workspace.id)
             readonly property string agentState: mostRecentAgent ? AgentState.colorState(mostRecentAgent) : ""
             readonly property bool agentWorking: agentState === "working" || agentState === "busy" || agentState === "retry"
@@ -136,17 +139,17 @@ Item {
             }
             property string agentText: root.agentLabel(mostRecentAgent)
             property string repositoryText: mostRecentAgent?.repository ?? ""
-            implicitWidth: workspace.id > 0 ? (agentText !== "" ? 160 : 28) : 0
+            implicitWidth: agentText !== "" ? 160 : 28
             implicitHeight: repositoryText !== "" ? 26 : 22
             radius: 4
 
-            color: workspace.focused ? (switchAnimation.running ? "transparent" : "#64727D")
+            color: active ? (switchAnimation.running ? "transparent" : "#64727D")
                  : workspace.urgent  ? "#eb4d4b"
                                      : "transparent"
 
             // Active workspace stripe.
             Rectangle {
-                visible: workspace.focused
+                visible: active
                 anchors.bottom: parent.bottom
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width - 8
@@ -230,11 +233,9 @@ Item {
 
                 Text {
                     text: workspace.id.toString()
-                    color: workspace.focused ? "#ffffff"
-                         : workspace.urgent  ? "#ffffff"
-                                             : "#aaaaaa"
+                    color: active || workspace.urgent ? "#ffffff" : "#aaaaaa"
                     font.pixelSize: 12
-                    font.bold: workspace.focused
+                    font.bold: active
                 }
 
                 ColumnLayout {
@@ -245,8 +246,8 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: agentText
-                        // A focused button owns the text color. The state dot still shows agent state.
-                        color: workspace.focused
+                        // The active button uses white text. The dot still shows agent state.
+                        color: active
                             ? "#ffffff"
                             : AgentState.stateColor(mostRecentAgent ? AgentState.colorState(mostRecentAgent) : "idle")
                         font.pixelSize: 11
@@ -257,7 +258,7 @@ Item {
                         Layout.fillWidth: true
                         visible: repositoryText !== ""
                         text: repositoryText
-                        color: workspace.focused ? "#eeeeee" : "#a9a9bd"
+                        color: active ? "#eeeeee" : "#a9a9bd"
                         font.pixelSize: 9
                         elide: Text.ElideRight
                     }
