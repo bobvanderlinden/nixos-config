@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { StringEnum } from "@earendil-works/pi-ai"
 import { Text } from "@earendil-works/pi-tui"
 import { spawn, type ChildProcess } from "node:child_process"
@@ -124,16 +124,20 @@ export default function processExtension(pi: ExtensionAPI) {
     clearTimeout(timer)
   }
 
-  function emitBackgroundJobs(sessionId: string) {
+  function updateBackgroundJobs(context: ExtensionContext, sessionId: string) {
     const jobs = [...processes.values()]
       .filter(entry => entry.sessionId === sessionId && entry.status === "running")
       .map(entry => ({ id: entry.id, wakesAgent: entry.onCompletion === "wake" }))
     pi.events.emit("process:background-jobs", { sessionId, jobs })
+    if (context.hasUI) {
+      const count = jobs.length
+      const label = count === 1 ? "process" : "processes"
+      context.ui.setStatus("process", count ? `${count} background ${label} running` : undefined)
+    }
   }
 
   function startProcess(
-    sessionId: string,
-    cwd: string,
+    context: ExtensionContext,
     params: {
       command: string
       name: string
@@ -141,6 +145,8 @@ export default function processExtension(pi: ExtensionAPI) {
       onCompletion: CompletionMode
     },
   ): BackgroundProcess {
+    const sessionId = context.sessionManager.getSessionId()
+    const cwd = context.cwd
     mkdirSync(outputDirectory, { recursive: true })
     const id = randomUUID().slice(0, 8)
     const outputPath = join(outputDirectory, `${id}.log`)
@@ -194,7 +200,7 @@ export default function processExtension(pi: ExtensionAPI) {
           { deliverAs: "followUp", triggerTurn: entry.onCompletion === "wake" },
         )
       } finally {
-        emitBackgroundJobs(sessionId)
+        updateBackgroundJobs(context, sessionId)
       }
     }
 
@@ -209,7 +215,7 @@ export default function processExtension(pi: ExtensionAPI) {
         entry.stopReason === "timeout" ? `Timed out after ${params.timeoutSeconds}s` : undefined
       finish({ status, exitCode, signal, ...(error ? { error } : {}) })
     })
-    emitBackgroundJobs(sessionId)
+    updateBackgroundJobs(context, sessionId)
     return entry
   }
 
@@ -286,7 +292,7 @@ export default function processExtension(pi: ExtensionAPI) {
       return new Text(`${theme.fg("toolTitle", theme.bold("process_start "))}${theme.fg("muted", label)}`, 0, 0)
     },
     async execute(_toolCallId, params, _signal, _onUpdate, context) {
-      const entry = startProcess(context.sessionManager.getSessionId(), context.cwd, {
+      const entry = startProcess(context, {
         command: params.command,
         name: params.name ?? defaultName(params.command),
         onCompletion: params.onCompletion ?? "wake",
