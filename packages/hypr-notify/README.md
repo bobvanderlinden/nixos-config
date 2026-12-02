@@ -9,7 +9,8 @@ builds) that finish while you have switched to another window.
 ```
 hypr-notify [--app-name NAME] [--bell] [--replace-id ID]
             [--window-address ADDRESS] [--verbose]
-            [--action KEY LABEL] [--print-action] [--close-on-stdin]
+            [--action KEY LABEL] [--print-action]
+            [--close-on-stdin | --update-on-stdin]
             SUMMARY [BODY]
 ```
 
@@ -42,6 +43,12 @@ for its ID and then closes it. SIGTERM and SIGINT also close the notification.
 ```sh
 hypr-notify --action yes Yes --action no No --print-action "Continue?"
 ```
+
+## Updating a notification
+
+With `--update-on-stdin`, write one JSON array `[summary, body]` per line to
+replace the notification in place. If it was dismissed, the next update opens a
+new notification. Closing stdin closes the notification and stops the helper.
 
 ## `HYPR_WINDOW_ADDRESS`
 

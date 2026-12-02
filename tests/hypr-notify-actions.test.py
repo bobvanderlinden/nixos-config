@@ -20,13 +20,18 @@ class Notifications(ServiceInterface):
         self.created = asyncio.Queue()
         self.closed = asyncio.Queue()
         self.next_id = 100
+        self.active = set()
         self.reply_gate = None
 
     @method()
     async def Notify(self, app: "s", replaces: "u", icon: "s", summary: "s", body: "s", actions: "as", hints: "a{sv}", timeout: "i") -> "u":
-        self.next_id += 1
-        notification_id = self.next_id
-        await self.created.put((notification_id, actions))
+        if replaces in self.active:
+            notification_id = replaces
+        else:
+            self.next_id += 1
+            notification_id = self.next_id
+            self.active.add(notification_id)
+        await self.created.put((notification_id, actions, summary, body, replaces))
         if self.reply_gate is not None:
             await self.reply_gate.wait()
         return notification_id
@@ -42,6 +47,7 @@ class Notifications(ServiceInterface):
 
     @dbus_signal()
     def NotificationClosed(self, notification_id, reason) -> "uu":
+        self.active.discard(notification_id)
         return [notification_id, reason]
 
 
@@ -70,7 +76,7 @@ class NotificationActions(unittest.IsolatedAsyncioTestCase):
         self.bus.disconnect()
         await self.bus.wait_for_disconnect()
 
-    async def start_helper(self, window_address=""):
+    async def start_helper(self, window_address="", stdin_mode="--close-on-stdin"):
         environment = {**os.environ, "HYPR_WINDOW_ADDRESS": window_address, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(Path("packages/hypr-notify/src").resolve())}
         child = await asyncio.create_subprocess_exec(
             sys.executable, "-c", """
@@ -84,11 +90,12 @@ hypr_notify.watch_hyprland_focus = ignore_window_events
 hypr_notify.subprocess.run = lambda *args, **kwargs: None
 hypr_notify.main()
 """,
-            "--verbose", "--close-on-stdin", "--print-action", "--action", "yes", "Yes", "--action", "no", "No", "Test", "Question?",
+            "--verbose", stdin_mode, "--print-action", "--action", "yes", "Yes", "--action", "no", "No", "Test", "Question?",
             env=environment, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         self.children.append(child)
-        notification_id, actions = await asyncio.wait_for(self.daemon.created.get(), 3)
+        notification_id, actions, _, _, replaces = await asyncio.wait_for(self.daemon.created.get(), 3)
+        self.assertEqual(replaces, 0)
         self.assertEqual(actions, ["default", "", "yes", "Yes", "no", "No"])
         return child, notification_id
 
@@ -118,6 +125,32 @@ hypr_notify.main()
         self.daemon.reply_gate.set()
         self.assertEqual(await self.finished(child), "")
         self.assertEqual(await self.daemon.closed.get(), notification_id)
+
+    async def test_updates_replace_the_notification_and_keep_its_action(self):
+        child, notification_id = await self.start_helper(window_address="123", stdin_mode="--update-on-stdin")
+        child.stdin.write(b'["Updated", "New content"]\n')
+        updated_id, _, summary, body, replaces = await asyncio.wait_for(self.daemon.created.get(), 3)
+        self.assertEqual((updated_id, summary, body, replaces), (notification_id, "Updated", "New content", notification_id))
+        self.assertEqual(self.daemon.active, {notification_id})
+
+        self.daemon.ActionInvoked(notification_id, "default")
+        self.assertEqual(await self.finished(child, focused=True), "default")
+        self.assertEqual(await self.daemon.closed.get(), notification_id)
+
+    async def test_update_after_dismissal_creates_a_fresh_notification(self):
+        child, notification_id = await self.start_helper(stdin_mode="--update-on-stdin")
+        self.daemon.NotificationClosed(notification_id, 2)
+        while b"Notification closed" not in await asyncio.wait_for(child.stderr.readline(), 3):
+            self.assertIsNone(child.returncode)
+
+        child.stdin.write(b'["Updated", ""]\n')
+        updated_id, _, _, _, replaces = await asyncio.wait_for(self.daemon.created.get(), 3)
+        self.assertEqual(replaces, 0)
+        self.assertNotEqual(updated_id, notification_id)
+
+        child.stdin.close()
+        self.assertEqual(await self.finished(child), "")
+        self.assertEqual(await self.daemon.closed.get(), updated_id)
 
     async def test_sigterm_closes_notification(self):
         child, notification_id = await self.start_helper()

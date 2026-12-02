@@ -9,6 +9,7 @@ Usage: hypr-notify [--app-name NAME] [--bell] [--replace-id ID] SUMMARY [BODY]
 import argparse
 import asyncio
 import enum
+import json
 import os
 import signal
 import subprocess
@@ -116,12 +117,17 @@ async def watch_hyprland_focus(
     return WindowEvent.CLOSED
 
 
-async def watch_stdin_close() -> None:
-    """Wait for the caller to close its pipe without blocking the event loop."""
+async def open_stdin() -> tuple[asyncio.StreamReader, asyncio.ReadTransport]:
     reader = asyncio.StreamReader()
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(reader), sys.stdin
     )
+    return reader, transport
+
+
+async def watch_stdin_close() -> None:
+    """Wait for the caller to close its pipe without blocking the event loop."""
+    reader, transport = await open_stdin()
     try:
         await reader.read()
     finally:
@@ -149,9 +155,14 @@ async def _main() -> None:
         "--print-action", action="store_true",
         help="Print the selected action key to stdout",
     )
-    parser.add_argument(
+    stdin_mode = parser.add_mutually_exclusive_group()
+    stdin_mode.add_argument(
         "--close-on-stdin", action="store_true",
         help="Close the notification when the caller closes stdin",
+    )
+    stdin_mode.add_argument(
+        "--update-on-stdin", action="store_true",
+        help="Replace the notification for each JSON [summary, body] line; close it on EOF",
     )
     parser.add_argument("summary")
     parser.add_argument("body", nargs="?", default="")
@@ -170,7 +181,6 @@ async def _main() -> None:
 
     # Subscribe to ActionInvoked and NotificationClosed signals before sending.
     action_event: asyncio.Event = asyncio.Event()
-    close_event: asyncio.Event = asyncio.Event()
     invoked_action: list[str] = []
 
     def on_action_invoked(message_notification_id: int, action_key: str) -> None:
@@ -181,14 +191,16 @@ async def _main() -> None:
             action_event.set()
 
     def on_notification_closed(message_notification_id: int, reason: int) -> None:
+        nonlocal notification_id
         if message_notification_id == notification_id:
             if args.verbose:
                 print(f"Notification closed, reason: {reason}", file=sys.stderr)
-            close_event.set()
-            action_event.set()  # unblock waiter if closed without action
+            notification_id = 0
+            if not args.update_on_stdin:
+                action_event.set()  # unblock waiter if closed without action
 
-    # A daemon can emit a signal before its Notify reply reaches us.
-    notification_id: int = 0
+    notification_id = 0
+    sending = False
     pending_signals: list[Message] = []
 
     def handle_message(message: Message) -> None:
@@ -196,7 +208,8 @@ async def _main() -> None:
             return
         if message.member not in ("ActionInvoked", "NotificationClosed"):
             return
-        if not notification_id:
+        # The daemon can emit a signal before its Notify reply reaches us.
+        if sending:
             pending_signals.append(message)
         elif message.member == "ActionInvoked":
             on_action_invoked(*message.body)
@@ -230,25 +243,35 @@ async def _main() -> None:
         await watch_stdin_close()
         stopped.set()
 
+    async def notify(replaces_id: int, summary: str, body: str) -> None:
+        nonlocal notification_id, sending
+        sending = True
+        try:
+            notification_id = await send_notification(
+                bus,
+                app_name=args.app_name,
+                replaces_id=replaces_id,
+                summary=summary,
+                body=body,
+                window_address=window_address,
+                actions=[item for pair in args.action for item in pair],
+            )
+            if args.verbose:
+                print(f"Sent notification with id {notification_id}", file=sys.stderr)
+        finally:
+            sending = False
+            for message in pending_signals:
+                handle_message(message)
+            pending_signals.clear()
+
     tasks = []
     if args.close_on_stdin:
         tasks.append(asyncio.create_task(stdin_watcher()))
+    transport = None
+    read_task = None
     try:
         # Do not cancel Notify on EOF: first obtain its ID, then close it.
-        notification_id = await send_notification(
-            bus,
-            app_name=args.app_name,
-            replaces_id=args.replace_id,
-            summary=args.summary,
-            body=args.body,
-            window_address=window_address,
-            actions=[item for pair in args.action for item in pair],
-        )
-        for message in pending_signals:
-            handle_message(message)
-        pending_signals.clear()
-        if args.verbose:
-            print(f"Sent notification with id {notification_id}", file=sys.stderr)
+        await notify(args.replace_id, args.summary, args.body)
 
         tasks.extend([
             asyncio.create_task(action_event.wait()),
@@ -256,12 +279,31 @@ async def _main() -> None:
         ])
         if window_address:
             tasks.append(asyncio.create_task(watch_hyprland_focus(window_address, verbose=args.verbose)))
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if args.update_on_stdin:
+            reader, transport = await open_stdin()
+            while not any(task.done() for task in tasks):
+                read_task = asyncio.create_task(reader.readline())
+                done, _ = await asyncio.wait([*tasks, read_task], return_when=asyncio.FIRST_COMPLETED)
+                if done != {read_task}:
+                    break
+                line = read_task.result()
+                if not line:
+                    break
+                update = json.loads(line)
+                if not isinstance(update, list) or len(update) != 2 or not all(isinstance(value, str) for value in update):
+                    parser.error("Expected a JSON [summary, body] line on stdin")
+                await notify(notification_id, *update)
+        else:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
+        if read_task is not None:
+            tasks.append(read_task)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        if notification_id and not close_event.is_set():
+        if transport is not None:
+            transport.close()
+        if notification_id:
             await close_notification(bus, notification_id)
         bus.disconnect()
         for termination_signal in (signal.SIGTERM, signal.SIGINT):
