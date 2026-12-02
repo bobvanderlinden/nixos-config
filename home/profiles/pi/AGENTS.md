@@ -24,6 +24,7 @@
 
 - Prefer long-form arguments over short-hands, such as `--argument` instead of `-a`.
 - Avoid uncommon abbreviations in code and text. Prefer full words, such as "notification" over "notif" and "ServiceDaemon" over "sd". Single-letter names are never acceptable.
+- Name things for the role they play. When a name isn't obvious, consider a few alternatives and read each one where it's used. Choose the simplest name that tells the reader what the thing does or contains without opening its definition.
 
 - Read all skills that are related, instead of just one.
 - When you have multiple tasks, read the related skill before each task.
