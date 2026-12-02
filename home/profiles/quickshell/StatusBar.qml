@@ -44,6 +44,10 @@ PanelWindow {
 
         SystemdFailedUnits { }
 
+        GpuMemoryWidget {
+            barWindow: bar
+        }
+
         TodoWidget {
             barWindow: bar
         }
