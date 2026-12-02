@@ -15,6 +15,7 @@
     nix-index-database.url = "github:nix-community/nix-index-database";
     # Update alongside the daemon version in packages/determinate-nixd/package.nix.
     determinate-nix.url = "https://flakehub.com/f/DeterminateSystems/nix-src/*";
+    iets.url = "github:numtide/iets/3d28fa2d11a57183e9ad4e5adf21a1d58da31160";
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";

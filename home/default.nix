@@ -3,10 +3,20 @@
   config,
   lib,
   collectNixModules,
+  inputs,
+  osConfig,
   ...
 }:
 let
   inherit (lib) mapAttrsToList;
+
+  iets = inputs.iets.packages.${pkgs.stdenv.hostPlatform.system}.static;
+  ietsNixWrapper = pkgs.writeShellScriptBin "nix" ''
+    exec ${lib.getExe' iets "iets"} "$@"
+  '';
+  determinite-nix = pkgs.writeShellScriptBin "determinite-nix" ''
+    exec ${lib.getExe' osConfig.nix.package "nix"} "$@"
+  '';
 
   backgroundColor = "1a1b26";
   wallpaperSvg = pkgs.fetchurl {
@@ -105,6 +115,9 @@ in
 
     home.packages = with pkgs; [
       # Development Tools
+      iets
+      ietsNixWrapper
+      determinite-nix
       nixfmt
       gdb
       nodejs
