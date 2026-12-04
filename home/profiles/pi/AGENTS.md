@@ -38,6 +38,8 @@
 - Prefer to keep task-specific findings and rationale unpublished unless readers need them.
 
 - Ask before introducing substantial test infrastructure.
+- Prefer extending an existing test over adding one for the same scenario.
+- Prefer one assertion per test, directly on the result when possible. Only split assertions if it makes the test or its failures clearer.
 - Code comments should explain behavior, constraints or non-obvious implementation choices.
 - Keep issue/PR references, task history, investigation notes and notes about where information came from in PR descriptions, not code comments.
 
