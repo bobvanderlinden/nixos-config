@@ -12,11 +12,11 @@ Usage: agent-worktree [--prompt <prompt>] <project-or-github-url> [command...]
 Creates a worktree, then starts an agent in it.
 
 Examples:
-  agent-worktree MediKitRequest
-  agent-worktree ~/projects/meditools/MediKitRequest/
-  agent-worktree https://github.com/MeditoolsBV/MediKitClient
-  agent-worktree https://github.com/MeditoolsBV/MediKitClient/pull/9418
-  agent-worktree https://github.com/MeditoolsBV/MediKitClient/issues/9598
+  agent-worktree example-project
+  agent-worktree ~/projects/example-project/
+  agent-worktree https://github.com/example/example-project
+  agent-worktree https://github.com/example/example-project/pull/123
+  agent-worktree https://github.com/example/example-project/issues/456
 EOF
   exit 1
 }
