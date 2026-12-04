@@ -1,0 +1,140 @@
+--- a/internal/proxy/proxy.go
++++ b/internal/proxy/proxy.go
+@@ -955,9 +955,13 @@
+ 	p.writeResponse(w, finalResp)
+ }
+ 
+-// isStreamingResponse detects response protocols that require incremental
+-// delivery to the client.
++// isStreamingResponse detects responses that require incremental delivery.
+ func isStreamingResponse(resp *http.Response) bool {
++	// Like httputil.ReverseProxy, flush unknown-length bodies without relying
++	// on a media-type list. Kubernetes watches and logs use JSON and text.
++	if resp.ContentLength == -1 {
++		return true
++	}
+ 	ct := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type")))
+ 	return strings.HasPrefix(ct, "text/event-stream") ||
+ 		strings.HasPrefix(ct, "application/connect+") ||
+@@ -967,6 +971,13 @@
+ // streamResponse writes a streaming response with per-chunk flushing.
+ func (p *Proxy) streamResponse(w http.ResponseWriter, resp *http.Response) {
+ 	copyHeaders(w.Header(), resp.Header)
++	// Preserve the ordinary response path's HTTP/1.1 trailer framing.
++	if len(resp.Trailer) > 0 {
++		w.Header().Del("Content-Length")
++	}
++	for name := range resp.Trailer {
++		w.Header().Add("Trailer", name)
++	}
+ 	defer writeTrailers(w, resp)
+ 	w.WriteHeader(resp.StatusCode)
+ 
+--- /dev/null
++++ b/internal/proxy/unknown_length_stream_test.go
+@@ -0,0 +1,105 @@
++package proxy
++
++import (
++	"errors"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"github.com/ironsh/iron-proxy/internal/transform"
++	"github.com/stretchr/testify/require"
++)
++
++func TestUnknownLengthStreaming(t *testing.T) {
++	for _, contentType := range []string{"application/json", "text/plain", "application/x-ndjson", ""} {
++		for _, length := range []int64{-1, 0, 13} {
++			response := &http.Response{Header: http.Header{"Content-Type": {contentType}}, ContentLength: length}
++			require.Equal(t, length == -1, isStreamingResponse(response), "type=%q length=%d", contentType, length)
++		}
++	}
++}
++
++// Each read checks that the preceding write and flush finished. This rejects
++// read-ahead queues that would break bounded synchronous backpressure.
++type checkedStreamReader struct {
++	testing *testing.T
++	writer  *countingFlusher
++	reads   int
++}
++
++func (reader *checkedStreamReader) Read(buffer []byte) (int, error) {
++	reader.testing.Helper()
++	require.Equal(reader.testing, reader.reads+1, reader.writer.flushes)
++	reader.reads++
++	switch reader.reads {
++	case 1:
++		return copy(buffer, "first\n"), nil
++	case 2:
++		return copy(buffer, "second\n"), io.EOF
++	default:
++		reader.testing.Fatal("read after EOF or failed downstream write")
++		return 0, io.EOF
++	}
++}
++
++func TestUnknownLengthChunksAndTrailers(t *testing.T) {
++	recorder := &countingFlusher{ResponseRecorder: httptest.NewRecorder()}
++	reader := &checkedStreamReader{testing: t, writer: recorder}
++	response := &http.Response{
++		StatusCode:    http.StatusOK,
++		ContentLength: -1,
++		Header:        http.Header{"Content-Type": {"application/json"}, "X-Fixture": {"preserved"}},
++		Body:          transform.NewBufferedBody(io.NopCloser(reader), 0),
++		Trailer:       http.Header{"X-Stream-Status": {"complete"}},
++	}
++	proxy := &Proxy{logger: testLogger()}
++	proxy.streamResponse(recorder, response)
++	require.Equal(t, "first\nsecond\n", recorder.Body.String())
++	require.Equal(t, 3, recorder.flushes)
++	result := recorder.Result()
++	defer result.Body.Close()
++	require.Equal(t, "preserved", result.Header.Get("X-Fixture"))
++	require.Equal(t, "complete", result.Trailer.Get("X-Stream-Status"))
++}
++
++type failedStreamWriter struct {
++	*countingFlusher
++}
++
++func (writer *failedStreamWriter) Write(buffer []byte) (int, error) {
++	return 0, errors.New("downstream disconnected")
++}
++
++func TestUnknownLengthStopsReadingAfterWriteFailure(t *testing.T) {
++	recorder := &countingFlusher{ResponseRecorder: httptest.NewRecorder()}
++	reader := &checkedStreamReader{testing: t, writer: recorder}
++	response := &http.Response{
++		StatusCode:    http.StatusOK,
++		ContentLength: -1,
++		Header:        make(http.Header),
++		Body:          transform.NewBufferedBody(io.NopCloser(reader), 0),
++	}
++	proxy := &Proxy{logger: testLogger()}
++	proxy.streamResponse(&failedStreamWriter{recorder}, response)
++	require.Equal(t, 1, reader.reads)
++	require.Equal(t, 1, recorder.flushes, "only headers flush after failed body write")
++}
++
++func TestUnknownLengthBufferedBodyIntegrity(t *testing.T) {
++	payload := strings.Repeat("0123456789abcdef", 65553)
++	body := transform.NewBufferedBody(io.NopCloser(strings.NewReader(payload)), 0)
++	// Exercise a response already consumed by a transform as well as the lazy
++	// streaming bodies above. StreamingReader must replay every buffered byte.
++	_, err := io.ReadAll(body)
++	require.NoError(t, err)
++	body.Reset() // The transform pipeline resets consumed bodies before dispatch.
++	recorder := &countingFlusher{ResponseRecorder: httptest.NewRecorder()}
++	proxy := &Proxy{logger: testLogger()}
++	proxy.streamResponse(recorder, &http.Response{
++		StatusCode: http.StatusOK, ContentLength: -1,
++		Header: make(http.Header), Body: body,
++	})
++	require.Equal(t, payload, recorder.Body.String())
++}

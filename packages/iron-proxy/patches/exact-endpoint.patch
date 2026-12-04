@@ -1,0 +1,169 @@
+diff --git a/internal/hostmatch/rule.go b/internal/hostmatch/rule.go
+--- a/internal/hostmatch/rule.go
++++ b/internal/hostmatch/rule.go
+@@ -3,11 +3,17 @@ package hostmatch
+ import (
+ 	"fmt"
+ 	"net/http"
++	"net/url"
++	"strconv"
+ 	"strings"
+ )
+ 
+ // RuleConfig is the YAML-decoded form of a host/method/path matching rule.
+ type RuleConfig struct {
++	// Scheme matches the actual HTTP transport, not the client URL. Empty
++	// leaves transport unrestricted, including synthetic CONNECT preflight.
++	Scheme  string   `yaml:"scheme,omitempty"`
++	Port    int      `yaml:"port,omitempty"`
+ 	Host    string   `yaml:"host,omitempty"`
+ 	CIDR    string   `yaml:"cidr,omitempty"`
+ 	Methods []string `yaml:"methods,omitempty"`
+@@ -23,6 +29,8 @@ type RuleConfig struct {
+ 
+ // Rule is a compiled matching rule ready for use.
+ type Rule struct {
++	Scheme     string
++	Port       int
+ 	Matcher    *Matcher
+ 	Methods    map[string]bool // nil = all methods
+ 	Paths      []string        // nil = all paths
+@@ -35,6 +43,32 @@ func (r *Rule) MatchesRequest(req *http.Request) bool {
+ 	if r.RequireTLS && req.TLS == nil {
+ 		return false
+ 	}
++	scheme := "http"
++	if req.TLS != nil {
++		scheme = "https"
++	}
++	if r.Scheme != "" && (req.Method == http.MethodConnect || r.Scheme != scheme) {
++		return false
++	}
++	if r.Port != 0 {
++		authority, err := url.Parse("//" + req.Host)
++		if err != nil || authority.Host != req.Host || authority.Hostname() == "" || strings.HasSuffix(req.Host, ":") {
++			return false
++		}
++		port := 80
++		if scheme == "https" || req.Method == http.MethodConnect {
++			port = 443
++		}
++		if explicit := authority.Port(); explicit != "" {
++			port, err = strconv.Atoi(explicit)
++			if err != nil {
++				return false
++			}
++		}
++		if port != r.Port {
++			return false
++		}
++	}
+ 	return r.matches(StripPort(req.Host), req.Method, req.URL.Path)
+ }
+ 
+@@ -77,6 +111,12 @@ func CompileRulesAllowRequireTLS(configs []RuleConfig, prefix string) ([]Rule, e
+ func compileRules(configs []RuleConfig, prefix string) ([]Rule, error) {
+ 	var rules []Rule
+ 	for i, rc := range configs {
++		if rc.Scheme != "" && rc.Scheme != "http" && rc.Scheme != "https" {
++			return nil, fmt.Errorf("%s: rules[%d]: scheme must be http or https", prefix, i)
++		}
++		if rc.Port < 0 || rc.Port > 65535 {
++			return nil, fmt.Errorf("%s: rules[%d]: port must be between 1 and 65535 or omitted", prefix, i)
++		}
+ 		if rc.Host != "" && rc.CIDR != "" {
+ 			return nil, fmt.Errorf("%s: rules[%d]: host and cidr are mutually exclusive", prefix, i)
+ 		}
+@@ -103,7 +143,7 @@ func compileRules(configs []RuleConfig, prefix string) ([]Rule, error) {
+ 			}
+ 		}
+ 
+-		r := Rule{Matcher: m, RequireTLS: rc.RequireTLS}
++		r := Rule{Matcher: m, RequireTLS: rc.RequireTLS, Scheme: rc.Scheme, Port: rc.Port}
+ 		if !isWildcard(rc.Methods) {
+ 			r.Methods = make(map[string]bool, len(rc.Methods))
+ 			for _, method := range rc.Methods {
+diff --git a/internal/hostmatch/rule_endpoint_test.go b/internal/hostmatch/rule_endpoint_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/hostmatch/rule_endpoint_test.go
+@@ -0,0 +1,79 @@
++package hostmatch
++
++import (
++	"crypto/tls"
++	"net/http"
++	"net/url"
++	"testing"
++)
++
++func TestExactEndpoint(t *testing.T) {
++	for _, host := range []string{"api.example", "10.20.30.40", "[fd00::1]"} {
++		matcherHost := host
++		if host[0] == '[' {
++			matcherHost = host[1 : len(host)-1]
++		}
++		for _, port := range []int{443, 6443} {
++			rules, err := CompileRules([]RuleConfig{{Host: matcherHost, Scheme: "https", Port: port, Methods: []string{"GET"}, Paths: []string{"/version"}}}, "test")
++			if err != nil {
++				t.Fatal(err)
++			}
++			for _, test := range []struct {
++				authority               string
++				tls                     bool
++				method, path, urlScheme string
++				want                    bool
++			}{
++				{host, true, "GET", "/version", "", port == 443},
++				{host + ":443", true, "GET", "/version", "", port == 443},
++				{host + ":6443", true, "GET", "/version", "", port == 6443},
++				{host + ":8443", true, "GET", "/version", "", false},
++				{host + ":443", false, "GET", "/version", "https", false},
++				{host + ":6443", false, "GET", "/version", "https", false},
++				{host + ":443", true, "DELETE", "/version", "", false},
++				{host + ":443", true, "GET", "/secrets", "", false},
++				{host + ":443", false, "CONNECT", "", "", false},
++				{host + ":", true, "GET", "/version", "", false},
++				{host + ":bad", true, "GET", "/version", "", false},
++			} {
++				request := &http.Request{Host: test.authority, Method: test.method, URL: &url.URL{Scheme: test.urlScheme, Path: test.path}}
++				if test.tls {
++					request.TLS = &tls.ConnectionState{}
++				}
++				if got := MatchAnyRule(rules, request); got != test.want {
++					t.Errorf("host=%s port=%d case=%+v got=%v", host, port, test, got)
++				}
++			}
++		}
++	}
++}
++
++func TestEndpointPreflightAndValidation(t *testing.T) {
++	rules, err := CompileRules([]RuleConfig{{Host: "api.example", Port: 6443, Methods: []string{"CONNECT"}}}, "test")
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, test := range []struct {
++		host, method string
++		want         bool
++	}{
++		{"api.example:6443", "CONNECT", true},
++		{"api.example:443", "CONNECT", false},
++		{"api.example", "CONNECT", false},
++		{"other.example:6443", "CONNECT", false},
++		{"api.example:6443", "GET", false},
++	} {
++		request := &http.Request{Host: test.host, Method: test.method, URL: &url.URL{}}
++		if got := MatchAnyRule(rules, request); got != test.want {
++			t.Errorf("case=%+v got=%v", test, got)
++		}
++	}
++	for _, config := range []RuleConfig{{Host: "api.example", Scheme: "ftp"}, {Host: "api.example", Port: -1}, {Host: "api.example", Port: 65536}} {
++		if _, err := CompileRules([]RuleConfig{config}, "test"); err == nil {
++			t.Errorf("accepted %+v", config)
++		}
++	}
++	if _, err := CompileRules([]RuleConfig{{Host: "api.example", RequireTLS: true}}, "test"); err == nil {
++		t.Fatal("allowlist must still reject require_tls")
++	}
++}

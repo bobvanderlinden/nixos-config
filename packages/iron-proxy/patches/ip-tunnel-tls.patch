@@ -1,0 +1,193 @@
+--- a/internal/certcache/cache.go
++++ b/internal/certcache/cache.go
+@@ -13,6 +13,7 @@
+ 	"encoding/pem"
+ 	"fmt"
+ 	"math/big"
++	"net"
+ 	"os"
+ 	"sync"
+ 	"time"
+@@ -106,11 +107,16 @@
+ 	template := &x509.Certificate{
+ 		SerialNumber: serial,
+ 		Subject:      pkix.Name{CommonName: domain},
+-		DNSNames:     []string{domain},
+ 		NotBefore:    now.Add(-1 * time.Minute),
+ 		NotAfter:     now.Add(c.leafExpiry),
+ 		KeyUsage:     x509.KeyUsageDigitalSignature,
+ 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
++	}
++
++	if address := net.ParseIP(domain); address != nil {
++		template.IPAddresses = []net.IP{address}
++	} else {
++		template.DNSNames = []string{domain}
+ 	}
+ 
+ 	certDER, err := x509.CreateCertificate(rand.Reader, template, c.caCert, &key.PublicKey, c.caKey)
+--- a/internal/proxy/proxy.go
++++ b/internal/proxy/proxy.go
+@@ -301,7 +301,7 @@
+ // validateRequest rejects request shapes that policy and the upstream could
+ // interpret differently. It returns a machine-readable reason for the audit
+ // trace and a client-facing message, or ("", "") when r is acceptable.
+-func (p *Proxy) validateRequest(r *http.Request) (reason, msg string) {
++func (p *Proxy) validateRequest(r *http.Request, tunnelInfo *transform.TunnelInfo) (reason, msg string) {
+ 	if r.Host == "" {
+ 		return "missing_host", "missing Host header"
+ 	}
+@@ -323,7 +323,16 @@
+ 	if containsDotSegments(r.URL.Path) {
+ 		return "dot_segments", "path contains dot segments"
+ 	}
+-	if r.TLS != nil && r.TLS.ServerName != hostOnly {
++	// An absent SNI is meaningful only for an IP-literal tunnel destination.
++	// Never derive the certificate identity from an inner request header.
++	ipTunnel := false
++	if tunnelInfo != nil && r.TLS != nil && r.TLS.ServerName == "" {
++		targetHost, _, err := net.SplitHostPort(tunnelInfo.Target)
++		targetIP := net.ParseIP(targetHost)
++		ipTunnel = err == nil && targetIP != nil && targetIP.Equal(net.ParseIP(hostOnly)) &&
++			sameAuthority(r.Host, tunnelInfo.Target, "https")
++	}
++	if r.TLS != nil && r.TLS.ServerName != hostOnly && !ipTunnel {
+ 		p.logger.Warn("SNI/Host mismatch",
+ 			slog.String("sni", r.TLS.ServerName),
+ 			slog.String("host", r.Host),
+@@ -396,7 +405,7 @@
+ 	pl, finish := p.beginPipelineRun(result)
+ 	defer finish()
+ 
+-	if reason, msg := p.validateRequest(r); reason != "" {
++	if reason, msg := p.validateRequest(r, tunnelInfo); reason != "" {
+ 		markInvalidRequest(result, reason)
+ 		http.Error(w, msg, http.StatusBadRequest)
+ 		return
+--- a/internal/proxy/tunnel.go
++++ b/internal/proxy/tunnel.go
+@@ -379,8 +379,23 @@
+ 	}
+ 
+ 	tlsConn := tls.Server(clientConn, &tls.Config{
+-		GetCertificate: p.getCertificate,
+-		NextProtos:     []string{"h2", "http/1.1"}, // offer HTTP/2 to tunnelled clients
++		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
++			if hello.ServerName != "" {
++				return p.getCertificate(hello)
++			}
++			// The admitted tunnel target belongs to this connection, unlike
++			// Host (not read yet) or a shared TLS config/cache fallback name.
++			host, _, err := net.SplitHostPort(target)
++			address := net.ParseIP(host)
++			if err != nil || address == nil || tunnelInfo == nil || tunnelInfo.Target != target {
++				return nil, fmt.Errorf("no SNI without an IP tunnel target")
++			}
++			if p.certCache == nil {
++				return nil, fmt.Errorf("cert cache not configured")
++			}
++			return p.certCache.GetOrCreate(address.String())
++		},
++		NextProtos: []string{"h2", "http/1.1"}, // offer HTTP/2 to tunnelled clients
+ 	})
+ 	defer func() { _ = tlsConn.Close() }()
+ 
+--- /dev/null
++++ b/internal/proxy/ip_tunnel_test.go
+@@ -0,0 +1,96 @@
++package proxy
++
++import (
++	"bufio"
++	"context"
++	"crypto/tls"
++	"crypto/x509"
++	"fmt"
++	"io"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/stretchr/testify/require"
++)
++
++func TestIPTunnelVerifiedTLS(t *testing.T) {
++	upstream := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
++		_, _ = io.WriteString(writer, "verified upstream")
++	}))
++	defer upstream.Close()
++	proxy, tunnelAddress, roots := startTunnelProxy(t, nil)
++	upstreamRoots := x509.NewCertPool()
++	upstreamRoots.AddCert(upstream.Certificate())
++	proxy.transport = &http.Transport{
++		TLSClientConfig: &tls.Config{RootCAs: upstreamRoots},
++		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
++			return (&net.Dialer{}).DialContext(ctx, network, upstream.Listener.Addr().String())
++		},
++	}
++
++	// Concurrent tunnels share the certificate cache, never the identity fallback.
++	var workers sync.WaitGroup
++	for _, address := range []string{"127.0.0.1", "::1"} {
++		workers.Go(func() {
++			for _, host := range []string{net.JoinHostPort(address, "443"), net.JoinHostPort(address, "444"), "other.example"} {
++				connection, err := net.DialTimeout("tcp", tunnelAddress, 5*time.Second)
++				require.NoError(t, err)
++				defer connection.Close()
++				target := net.JoinHostPort(address, "443")
++				_, err = fmt.Fprintf(connection, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
++				require.NoError(t, err)
++				response, err := http.ReadResponse(bufio.NewReader(connection), nil)
++				require.NoError(t, err)
++				require.Equal(t, 200, response.StatusCode)
++				secure := tls.Client(connection, &tls.Config{RootCAs: roots, ServerName: address})
++				require.NoError(t, secure.Handshake())
++				state := secure.ConnectionState()
++				require.Empty(t, state.ServerName)
++				require.Empty(t, state.PeerCertificates[0].DNSNames)
++				require.NoError(t, state.PeerCertificates[0].VerifyHostname(address))
++				require.Error(t, state.PeerCertificates[0].VerifyHostname("192.0.2.123"))
++				request, err := http.NewRequest("GET", "https://"+host+"/", nil)
++				require.NoError(t, err)
++				require.NoError(t, request.Write(secure))
++				response, err = http.ReadResponse(bufio.NewReader(secure), request)
++				require.NoError(t, err)
++				body, err := io.ReadAll(response.Body)
++				require.NoError(t, err)
++				_ = response.Body.Close()
++				if host == target {
++					require.Equal(t, 200, response.StatusCode)
++					require.Equal(t, "verified upstream", string(body))
++				} else {
++					require.Equal(t, 400, response.StatusCode)
++				}
++			}
++		})
++	}
++	workers.Wait()
++}
++
++func TestEmptySNINeedsIPTunnel(t *testing.T) {
++	proxy, tunnelAddress, roots := startTunnelProxy(t, nil)
++	_, err := proxy.certCache.GetOrCreate("127.0.0.1")
++	require.NoError(t, err)
++	connection, err := net.DialTimeout("tcp", tunnelAddress, 5*time.Second)
++	require.NoError(t, err)
++	defer connection.Close()
++	_, err = fmt.Fprint(connection, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")
++	require.NoError(t, err)
++	response, err := http.ReadResponse(bufio.NewReader(connection), nil)
++	require.NoError(t, err)
++	require.Equal(t, 200, response.StatusCode)
++	secure := tls.Client(connection, &tls.Config{RootCAs: roots, ServerName: "127.0.0.1"})
++	require.Error(t, secure.Handshake(), "DNS CONNECT must not inherit an IP certificate from another connection")
++	_, err = proxy.getCertificate(&tls.ClientHelloInfo{})
++	require.ErrorContains(t, err, "no SNI")
++	request := httptest.NewRequest("GET", "https://127.0.0.1/", nil)
++	request.TLS = &tls.ConnectionState{}
++	reason, _ := proxy.validateRequest(request, nil)
++	require.Equal(t, "sni_host_mismatch", reason)
++}
