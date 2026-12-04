@@ -190,6 +190,7 @@ in
       xh
       nix-search-cli
       docker-compose
+      docker-credential-helpers
 
       # File Management
       thunar
