@@ -664,24 +664,7 @@ in
       package = pkgs.gitFull;
       hooks.post-checkout = ./git-hooks/post-checkout;
 
-      # Use specific configuration for work projects.
-      includes =
-        let
-          nedap-config = {
-            user.name = "Bob van der Linden";
-            user.email = "bob.vanderlinden@nedap.com";
-          };
-        in
-        [
-          {
-            condition = "gitdir:~/projects/nedap/**";
-            contents = nedap-config;
-          }
-          {
-            condition = "gitdir:~/projects/meditools/**";
-            contents = nedap-config;
-          }
-        ];
+      includes = [ { path = "${config.xdg.configHome}/git/local.inc"; } ];
 
       signing = {
         key = "~/.ssh/github_ed25519.pub";
