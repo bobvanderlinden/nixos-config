@@ -164,7 +164,7 @@
         };
 
       overlays.default =
-        final: _prev:
+        final: prev:
         let
           packageEntries = builtins.readDir ./packages;
           packageNames = builtins.filter (
@@ -180,6 +180,9 @@
         in
         packages
         // {
+          hyprlock = final.callPackage ./packages/hyprlock/package.nix {
+            inherit (prev) hyprlock;
+          };
           pi = final.pi-bolt;
           unisic = inputs.unisic.packages.${final.stdenv.hostPlatform.system}.unisic;
           scrolloverview = final.callPackage ./packages/scrolloverview/package.nix {
