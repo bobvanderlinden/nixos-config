@@ -1,0 +1,61 @@
+diff --git a/src/auth/Fingerprint.cpp b/src/auth/Fingerprint.cpp
+--- a/src/auth/Fingerprint.cpp
++++ b/src/auth/Fingerprint.cpp
+@@ -202,9 +202,13 @@ void CFingerprint::handleVerifyStatus(const std::string& result, bool done) {
+             }
+             break;
+         case MATCH_UNKNOWN_ERROR:
+-            Log::logger->log(Log::INFO, "fprint: restarting verification after unknown error");
+-            restartVerification();
+-            return;
++            if (!m_sDBUSState.retriedUnknownError) {
++                restartVerification();
++                return;
++            }
++            stopVerify();
++            m_sFailureReason = "Fingerprint auth disabled (unknown error)";
++            break;
+         case MATCH_MATCHED:
+             stopVerify();
+             authenticated = true;
+@@ -314,13 +318,18 @@ bool CFingerprint::releaseDevice() {
+ void CFingerprint::restartVerification() {
+-    if (!stopVerify())
+-        Log::logger->log(Log::WARN, "fprint: failed to stop verification during restart");
+-
+-    if (!releaseDevice()) {
+-        Log::logger->log(Log::WARN, "fprint: failed to release device during restart");
+-        return;
+-    }
+-
+-    m_sDBUSState.done = false;
+-
+-    claimDevice();
++    m_sDBUSState.retriedUnknownError = true;
++    stopVerify();
++    // Release clears the proxy even if the old device is already gone.
++    releaseDevice();
++
++    // A USB reader may still be reconnecting after resume.
++    g_pHyprlock->addTimer(
++        std::chrono::seconds(2),
++        [](ASP<CTimer>, void* data) {
++            auto* fingerprint = static_cast<CFingerprint*>(data);
++            if (fingerprint->m_sDBUSState.sleeping || fingerprint->m_sDBUSState.verifying || fingerprint->m_sDBUSState.abort)
++                return;
++            fingerprint->m_sDBUSState.done = false;
++            fingerprint->startVerify();
++        },
++        this);
+ }
+diff --git a/src/auth/Fingerprint.hpp b/src/auth/Fingerprint.hpp
+--- a/src/auth/Fingerprint.hpp
++++ b/src/auth/Fingerprint.hpp
+@@ -31,6 +31,7 @@ class CFingerprint : public IAuthImplementation {
+         int                            retries   = 0;
+         bool                           sleeping  = false;
+         bool                           verifying = false;
++        bool                           retriedUnknownError = false;
+     } m_sDBUSState;
+ 
+     std::string m_sFingerprintReady;
