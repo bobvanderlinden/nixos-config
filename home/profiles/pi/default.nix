@@ -17,12 +17,17 @@ let
     }
   ) skillFiles;
 
+  openAiHost = "eu.api.openai.com";
   piModels = {
     providers = {
-      strata = {
+      openai = {
+        baseUrl = "https://${openAiHost}/v1";
+        apiKey = "!${pkgs.libsecret}/bin/secret-tool lookup application pi host ${openAiHost} service openai";
+      };
+      basalt = {
         baseUrl = "http://127.0.0.1:8080/v1";
         api = "openai-completions";
-        apiKey = "strata";
+        apiKey = "basalt";
         compat = {
           supportsDeveloperRole = false;
           supportsReasoningEffort = true;
@@ -31,8 +36,8 @@ let
         };
         models = [
           {
-            id = "qwen3.8-flash-next";
-            name = "Qwen3.8-Flash-Next IQ2_XS via Strata";
+            id = "qwen4-35b-a3b";
+            name = "Qwen4-35B-A3B NVFP4 via Basalt";
             reasoning = true;
             input = [ "text" ];
             contextWindow = 32768;
@@ -126,18 +131,13 @@ in
       quietStartup = true;
       tuiMode = "regular";
       outputPad = 0;
-      defaultProvider = "openai-codex";
+      defaultProvider = "openai";
       defaultModel = "gpt-6.2-sol";
       defaultThinkingLevel = "medium";
       defaultTools = [ "+codemode" ];
-      # Strata serves Qwen with a 32768-token window (see system/profiles/localllm.nix).
-      # The system prompt and tool schemas alone take 8-13k tokens, and the
-      # compaction summary and kept messages stay in the context after compaction.
-      # Small values leave room to work before the next compaction at
-      # 32768 - 8192 = 24576 tokens. Strata's fit_max_tokens shortens the response
-      # limit when a large tool result leaves less than 4096 tokens.
-      # These overrides apply only to this model.
-      compaction.modelOverrides."strata/qwen3.8-flash-next" = {
+      # The system prompt and tool schemas alone take 8-13k tokens. Keep
+      # recent messages short enough to leave room after compaction.
+      compaction.modelOverrides."basalt/qwen4-35b-a3b" = {
         reserveTokens = 8192;
         keepRecentTokens = 4096;
       };
