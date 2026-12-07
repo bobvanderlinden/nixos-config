@@ -26,10 +26,12 @@ Which does the following:
 
 - Switch to new configuration for home-manager
 - Switch to new configuration for NixOS
-- Builds configuration using [`nom`](https://github.com/maralorn/nix-output-monitor) for more insightful output.
-- Pass `--plain` to use Nix's raw log output instead, which is suitable for non-interactive tools and agents: `nix run --impure .#switch -- --plain`.
+- Uses `iets` to evaluate and build the configuration, with [`nom`](https://github.com/maralorn/nix-output-monitor) to display progress.
+- Pass `--plain` to see raw logs without `nom`: `nix run --impure .#switch -- --plain`.
 - Asks for `sudo` only when system configuration has actually changed.
 - Plings when actually switching system configuration.
+
+Use `nix run --impure .#switch-home` to switch only the Home Manager configuration. Both commands launch through `nix` (Determinate Nix on these hosts) and use `iets` for the configuration build.
 
 This is similar to using the `home-manager` and `nixos-rebuild` tools:
 
