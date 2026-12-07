@@ -11,10 +11,7 @@ let
   inherit (lib) mapAttrsToList;
 
   iets = inputs.iets.packages.${pkgs.stdenv.hostPlatform.system}.static;
-  ietsNixWrapper = pkgs.writeShellScriptBin "nix" ''
-    exec ${lib.getExe' iets "iets"} "$@"
-  '';
-  determinite-nix = pkgs.writeShellScriptBin "determinite-nix" ''
+  determinate-nix = pkgs.writeShellScriptBin "determinate-nix" ''
     exec ${lib.getExe' osConfig.nix.package "nix"} "$@"
   '';
 
@@ -116,8 +113,7 @@ in
     home.packages = with pkgs; [
       # Development Tools
       iets
-      ietsNixWrapper
-      determinite-nix
+      determinate-nix
       nixfmt
       gdb
       nodejs

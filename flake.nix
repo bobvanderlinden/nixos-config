@@ -327,6 +327,26 @@
       system:
       let
         pkgs = mkPkgs { inherit system; };
+        iets = inputs.iets.packages.${system}.static;
+        switchPreamble = ''
+          case "$#:$*" in
+            0:) plain=false ;;
+            1:--plain) plain=true ;;
+            *) echo "Usage: ''${0##*/} [--plain]" >&2; exit 2 ;;
+          esac
+
+          export IMPURITY_PATH="$PWD"
+          HOSTNAME="''${HOSTNAME-$(hostname)}"
+
+          build_configuration() {
+            local -a build=(${pkgs.lib.getExe' iets "iets"} build --impure --keep-going)
+            if "$plain"; then
+              "''${build[@]}" --log-format raw "$@" > /dev/null
+            else
+              "''${build[@]}" --log-format internal-json "$@" 2>&1 > /dev/null | nom --json
+            fi
+          }
+        '';
       in
       {
         checks = pkgs.lib.optionalAttrs (system == "x86_64-linux") {
@@ -444,23 +464,8 @@
             let
               switch-home = pkgs.writeShellApplication {
                 name = "switch-home";
-                text = ''
-                  if [[ "''${1-}" == "--plain" ]]
-                  then
-                    build=(nix build --log-format raw)
-                    shift
-                  elif [[ $# -eq 0 ]]
-                  then
-                    build=(nom build)
-                  else
-                    echo "Usage: switch-home [--plain]" >&2
-                    exit 2
-                  fi
-
-                  IMPURITY_PATH="$(pwd)"
-                  export IMPURITY_PATH
-                  HOSTNAME="''${HOSTNAME-$(hostname)}"
-                  "''${build[@]}" --impure --keep-going --out-link home-result ${self}#nixosConfigurations."$HOSTNAME".config.home-manager.users.\""$USER"\".home.activationPackage
+                text = switchPreamble + ''
+                  build_configuration --out-link home-result ${self}#nixosConfigurations."$HOSTNAME".config.home-manager.users.\""$USER"\".home.activationPackage
                   ./home-result/activate
                 '';
                 runtimeInputs = [ pkgs.nix-output-monitor ];
@@ -475,28 +480,12 @@
             let
               switch = pkgs.writeShellApplication {
                 name = "switch";
-                text = ''
-                  if [[ "''${1-}" == "--plain" ]]
-                  then
-                    build=(nix build --log-format raw)
-                    shift
-                  elif [[ $# -eq 0 ]]
-                  then
-                    build=(nom build)
-                  else
-                    echo "Usage: switch [--plain]" >&2
-                    exit 2
-                  fi
-
-                  IMPURITY_PATH="$(pwd)"
-                  export IMPURITY_PATH
-                  HOSTNAME="''${HOSTNAME-$(hostname)}"
-                  # Build both targets together so Nix evaluates the shared NixOS configuration once.
-                  # `nix build --out-link system-result` names the second result system-result-1.
-                  "''${build[@]}" --impure --keep-going --out-link system-result \
-                    ${self}#nixosConfigurations."$HOSTNAME".config.system.build.toplevel \
+                text = switchPreamble + ''
+                  # iets can return multiple build outputs in a different order than requested.
+                  build_configuration --out-link system-result \
+                    ${self}#nixosConfigurations."$HOSTNAME".config.system.build.toplevel
+                  build_configuration --out-link home-result \
                     ${self}#nixosConfigurations."$HOSTNAME".config.home-manager.users.\""$USER"\".home.activationPackage
-                  ln --symbolic --force --no-target-directory "$(readlink system-result-1)" home-result
                   if [[ "$(readlink --canonicalize system-result)" != "$(readlink --canonicalize /nix/var/nix/profiles/system)" ]]
                   then
                     ${pkgs.coin}/bin/coin
