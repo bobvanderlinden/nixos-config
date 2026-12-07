@@ -39,6 +39,7 @@
 
 - Ask before introducing substantial test infrastructure.
 - Prefer extending an existing test over adding one for the same scenario.
+- Prefer separate, named tests over parameterized tests for up to three cases. Keep inputs and expected results visible in each test.
 - Prefer one assertion per test, directly on the result when possible. Only split assertions if it makes the test or its failures clearer.
 - Code comments should explain behavior, constraints or non-obvious implementation choices.
 - Keep issue/PR references, task history, investigation notes and notes about where information came from in PR descriptions, not code comments.
