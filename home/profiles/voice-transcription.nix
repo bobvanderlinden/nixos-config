@@ -20,7 +20,7 @@ let
     text = ''
       transcription="$(cat)"
       jq --null-input --arg transcription "$transcription" '{
-        model: "qwen3.8-flash-next",
+        model: "qwen4-35b-a3b",
         stream: false,
         temperature: 0.2,
         max_tokens: 256,
@@ -100,7 +100,8 @@ in
         fallback_to_clipboard = true;
         post_process = {
           command = "${voxtypeCleanup}/bin/voxtype-cleanup";
-          timeout_ms = 15000;
+          # The first request after Basalt stops has to wait for the model to load.
+          timeout_ms = 120000;
         };
         notification = {
           on_recording_start = false;

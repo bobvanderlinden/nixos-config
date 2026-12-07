@@ -59,7 +59,7 @@ def anonymize(input_text, output_format, url, model, timeout):
             input_value = parse_json(input_text)
         except (ValueError, RecursionError):
             raise AnonymizeError("Input is not valid JSON.") from None
-        # Strata's JSON response mode requires an object at the root. A wrapper
+        # JSON object response mode requires an object at the root. A wrapper
         # lets the CLI also accept JSON arrays, strings, numbers, and null.
         user_content = json.dumps({"result": input_value}, ensure_ascii=False, allow_nan=False)
         prompt += """
@@ -118,8 +118,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--format", choices=["text", "json"], default="text")
     parser.add_argument("--url", default=os.environ.get("ANONYMIZE_URL", "http://127.0.0.1:8080/v1"),
-                        help="Qwen API base URL (default: local Strata server)")
-    parser.add_argument("--model", default=os.environ.get("ANONYMIZE_MODEL", "qwen3.8-flash-next"))
+                        help="Qwen API base URL (default: local Basalt server)")
+    parser.add_argument("--model", default=os.environ.get("ANONYMIZE_MODEL", "qwen4-35b-a3b"))
     parser.add_argument("--timeout", type=float, default=120, help="Request timeout in seconds (default: 120)")
     arguments = parser.parse_args()
     if arguments.timeout <= 0:
