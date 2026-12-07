@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import json
 from pathlib import Path
 import subprocess
 
@@ -45,6 +46,16 @@ def exists(path: Path) -> bool:
     return path.exists() or path.is_symlink()
 
 
+def declares_pnpm(package_manifest: Path) -> bool:
+    try:
+        manifest = json.loads(package_manifest.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return False
+
+    package_manager = manifest.get("packageManager") if isinstance(manifest, dict) else None
+    return isinstance(package_manager, str) and package_manager.startswith("pnpm@")
+
+
 def detect_packages(project_root: Path) -> list[str]:
     packages: list[str] = []
 
@@ -60,13 +71,15 @@ def detect_packages(project_root: Path) -> list[str]:
 
     if (project_root / "Cargo.toml").is_file():
         add("cargo", "rustc")
-    if (project_root / "package.json").is_file():
+    package_manifest = project_root / "package.json"
+    has_package_manifest = package_manifest.is_file()
+    if has_package_manifest:
         add("nodejs")
     if any(
         (project_root / filename).is_file()
         for filename in ("pnpm-lock.yaml", "pnpm-workspace.yaml")
-    ):
-        add("pnpm")
+    ) or (has_package_manifest and declares_pnpm(package_manifest)):
+        add("nodejs", "pnpm")
     if (project_root / "uv.lock").is_file() or "[tool.uv]" in pyproject_contents:
         add("uv", "python3")
     if (project_root / "poetry.lock").is_file() or "[tool.poetry]" in pyproject_contents:
