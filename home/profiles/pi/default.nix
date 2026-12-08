@@ -87,6 +87,8 @@ in
     ./web.nix
   ];
 
+  programs.nono.pi.enable = true;
+
   programs.pi-coding-agent = {
     enable = true;
     package = pkgs.pi;
