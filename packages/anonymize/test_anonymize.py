@@ -77,6 +77,15 @@ class AnonymizeTests(unittest.TestCase):
             with self.assertRaisesRegex(anonymize.AnonymizeError, "^Qwen API returned HTTP 503.$"):
                 anonymize.anonymize("Alice", "text", "http://localhost/v1", "qwen", 120)
 
+    def test_cli_uses_local_basalt_by_default(self):
+        with patch.dict(anonymize.os.environ, {}, clear=True), \
+             patch.object(anonymize.sys, "argv", ["anonymize"]), \
+             patch.object(anonymize.sys, "stdin", io.StringIO("Alice")), \
+             patch.object(anonymize.sys, "stdout", io.StringIO()), \
+             patch.object(anonymize, "anonymize", return_value="[PERSON_1]\n") as redact:
+            anonymize.main()
+        redact.assert_called_once_with("Alice", "text", "http://127.0.0.1:8080/v1", "qwen4-35b-a3b", 120)
+
     def test_cli_errors_write_no_stdout(self):
         for input_text, arguments in [("", []), ("secret invalid json", ["--format", "json"])]:
             with self.subTest(arguments=arguments):
