@@ -7,6 +7,12 @@ plain `agent`, and `pi-web` are unchanged. The sandbox uses separate, temporary
 Pi state and does not load Pi extensions, including automatic direnv loading.
 Use `pi-nono --exec COMMAND` to run a development command with the same policy.
 
+Pi runs in the original host checkout at the same path. It inherits `AGENTS.md`
+and `.agents/skills/` from the checkout, its parent directories, and your home
+directory. It also loads `.agents/AGENTS.md` and your global Pi instructions if
+present. The launcher grants only those resources outside the checkout, not the
+rest of each `.agents` directory.
+
 The launcher reads the existing OpenAI EU entry from the desktop keyring
 (`application=pi`, `host=eu.api.openai.com`, `service=openai`). Nono injects
 it into requests to OpenAI EU. The sandbox inherits neither the real key nor
