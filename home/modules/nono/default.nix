@@ -18,10 +18,6 @@ let
   startPi = pkgs.writeShellApplication {
     name = "start-sandboxed-pi";
     text = ''
-      if [[ "''${1:-}" == --exec ]]; then
-        shift
-        exec "$@"
-      fi
       proxyUrl="''${OPENAI_BASE_URL:?nono did not configure the OpenAI proxy}"
       [[ "$proxyUrl" == http://127.0.0.1:* ]] || exit 1
       ${lib.getExe pkgs.jq} --null-input --arg url "''${proxyUrl%/}/v1" \
@@ -50,20 +46,65 @@ let
       export PI_CODING_AGENT_DIR="$state"
 
       grants=()
+      skills=()
+      instructions=()
+      contextFiles=(AGENTS.override.md AGENTS.md AGENTS.MD CLAUDE.md CLAUDE.MD)
+      homeVisited=false
       directory="$workspace"
       while true; do
-        for resource in "$directory/.agents/skills" "$directory/AGENTS.md" "$directory/CLAUDE.md"; do
-          if [[ -d "$resource" ]]; then
-            grants+=(--read "$resource")
-          elif [[ -f "$resource" ]]; then
-            grants+=(--read-file "$resource")
+        [[ "$directory" != "$HOME" ]] || homeVisited=true
+        if [[ -d "$directory/.agents/skills" ]]; then
+          grants+=(--read "$directory/.agents/skills")
+          skills+=(--skill "$directory/.agents/skills")
+        fi
+        # Pi discovers these context files from its working directory.
+        for filename in "''${contextFiles[@]}"; do
+          if [[ -f "$directory/$filename" ]]; then
+            grants+=(--read-file "$directory/$filename")
           fi
         done
+        # Pi doesn't discover context files under .agents itself.
+        if [[ -f "$directory/.agents/AGENTS.md" ]]; then
+          grants+=(--read-file "$directory/.agents/AGENTS.md")
+          instructions=(--append-system-prompt "$directory/.agents/AGENTS.md" "''${instructions[@]}")
+        fi
         [[ "$directory" == / ]] && break
         directory="$(dirname "$directory")"
       done
-      if [[ -d "$HOME/.agents/skills" ]]; then
-        grants+=(--read "$HOME/.agents/skills")
+      if [[ "$homeVisited" == false ]]; then
+        if [[ -d "$HOME/.agents/skills" ]]; then
+          grants+=(--read "$HOME/.agents/skills")
+          skills+=(--skill "$HOME/.agents/skills")
+        fi
+        if [[ -f "$HOME/.agents/AGENTS.md" ]]; then
+          grants+=(--read-file "$HOME/.agents/AGENTS.md")
+          instructions=(--append-system-prompt "$HOME/.agents/AGENTS.md" "''${instructions[@]}")
+        fi
+        for filename in "''${contextFiles[@]}"; do
+          if [[ -f "$HOME/$filename" ]]; then
+            grants+=(--read-file "$HOME/$filename")
+            instructions=(--append-system-prompt "$HOME/$filename" "''${instructions[@]}")
+            break
+          fi
+        done
+      fi
+      for filename in "''${contextFiles[@]}"; do
+        resource="${config.programs.pi-coding-agent.configDir}/$filename"
+        if [[ "$resource" != /* ]]; then
+          resource="$HOME/$resource"
+        fi
+        if [[ -f "$resource" ]]; then
+          grants+=(--read-file "$resource")
+          ln -s "$resource" "$state/$filename"
+          break
+        fi
+      done
+
+      if [[ "''${1:-}" == --exec ]]; then
+        shift
+        command=("$@")
+      else
+        command=(${lib.getExe startPi} "''${skills[@]}" "''${instructions[@]}" "$@")
       fi
 
       # Only the supervisor receives the real value. The child gets a phantom key.
@@ -74,7 +115,7 @@ let
       fi
       export PI_NONO_OPENAI_KEY
       ${lib.getExe cfg.package} run --profile ${profile} --allow-cwd --allow "$state" \
-        "''${grants[@]}" -- ${lib.getExe startPi} "$@"
+        "''${grants[@]}" -- "''${command[@]}"
     '';
   };
   toolPath = lib.makeBinPath config.programs.pi-coding-agent.extraPackages;
