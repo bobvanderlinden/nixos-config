@@ -25,7 +25,7 @@ let
       proxyUrl="''${OPENAI_BASE_URL:?nono did not configure the OpenAI proxy}"
       [[ "$proxyUrl" == http://127.0.0.1:* ]] || exit 1
       ${lib.getExe pkgs.jq} --null-input --arg url "''${proxyUrl%/}/v1" \
-        '{providers: {openai: {baseUrl: $url, apiKey: "OPENAI_API_KEY"}}}' \
+        '{providers: {openai: {baseUrl: $url, apiKey: "$OPENAI_API_KEY"}}}' \
         > "$PI_CODING_AGENT_DIR/models.json"
       exec ${lib.getExe config.programs.pi-coding-agent.package} --no-extensions "$@"
     '';
