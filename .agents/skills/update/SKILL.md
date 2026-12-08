@@ -18,7 +18,7 @@ description: Update the flake inputs and the packages in packages/, build and ap
    The tool builds in the background without activating anything and sends a message when the build warns, fails, or completes. Do not poll it.
 
 6. If the build fails, read the `build-errors` skill and follow it. Keep the broad build running while you investigate, validate each fix with a targeted `nix_build` build, then start a new broad build.
-7. After the build succeeds, apply the configuration with `nix run --impure .#switch -- --plain`. This switches both NixOS and Home Manager.
+7. After the build succeeds, run `./scripts/switch system --plain` to apply both NixOS and Home Manager.
 8. When the switch succeeds, commit the updates separately:
    - `flake.lock` in a commit named `flake: update inputs`.
    - Each updated package in its own commit named `<package>: <old-version> -> <new-version>`, such as `bambu-studio: 02.09.00.62 -> 02.09.01.70`.

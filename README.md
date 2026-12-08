@@ -19,19 +19,12 @@ It includes the following:
 To switch to a new system+home configuration I usually run:
 
 ```sh
-nix run --impure .#switch
+./scripts/switch system
 ```
 
-Which does the following:
+Run the script from the repository root. It builds with `iets` if installed, or `nix` otherwise, and uses [`nom`](https://github.com/maralorn/nix-output-monitor) to display progress. Use `./scripts/switch home` to apply only Home Manager. Add `--plain` to either command for raw logs without `nom`. The script asks for elevated privileges and plays a sound only when the NixOS configuration changes.
 
-- Switch to new configuration for home-manager
-- Switch to new configuration for NixOS
-- Uses `iets` to evaluate and build the configuration, with [`nom`](https://github.com/maralorn/nix-output-monitor) to display progress.
-- Pass `--plain` to see raw logs without `nom`: `nix run --impure .#switch -- --plain`.
-- Asks for `sudo` only when system configuration has actually changed.
-- Plings when actually switching system configuration.
-
-Use `nix run --impure .#switch-home` to switch only the Home Manager configuration. Both commands launch through `nix` (Determinate Nix on these hosts) and use `iets` for the configuration build.
+The standalone script uses the tools already on `PATH`. The flake apps `.#switch` and `.#switch-home` also run this script and provide its dependencies.
 
 This is similar to using the `home-manager` and `nixos-rebuild` tools:
 

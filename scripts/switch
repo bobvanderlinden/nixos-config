@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  printf 'Usage: %s {home|system} [--plain]\n' "${0##*/}"
+}
+
+switch_target="${1:-}"
+case "$switch_target" in
+  home|system) shift ;;
+  --help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+plain=false
+while (($#)); do
+  case "$1" in
+    --plain) plain=true ;;
+    --help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+export IMPURITY_PATH="$PWD"
+hostname="${HOSTNAME:-$(hostname)}"
+configuration=".#nixosConfigurations.\"$hostname\".config"
+
+build_tool=nix
+if command -v iets > /dev/null; then
+  build_tool=iets
+fi
+
+build_configuration() {
+  if "$plain"; then
+    "$build_tool" build --impure --keep-going --log-format raw "$@" > /dev/null
+  else
+    "$build_tool" build --impure --keep-going --log-format internal-json "$@" 2>&1 > /dev/null | nom --json
+  fi
+}
+
+if [[ "$switch_target" == system ]]; then
+  build_configuration --out-link system-result "$configuration.system.build.toplevel"
+fi
+build_configuration --out-link home-result "$configuration.home-manager.users.\"$USER\".home.activationPackage"
+
+system_profile=/nix/var/nix/profiles/system
+if [[ "$switch_target" == system ]] && [[ "$(readlink --canonicalize system-result)" != "$(readlink --canonicalize "$system_profile")" ]]; then
+  coin
+  system_result=$(readlink --canonicalize system-result)
+  if [[ -x /run/wrappers/bin/pkexec ]]; then
+    elevate=/run/wrappers/bin/pkexec
+  else
+    elevate=/run/wrappers/bin/sudo
+  fi
+  # The privileged Bash process expands its own positional arguments.
+  # shellcheck disable=SC2016
+  "$elevate" /run/current-system/sw/bin/bash -c '
+    /run/current-system/sw/bin/nix-env --profile "$1" --set "$2" &&
+      "$2/bin/switch-to-configuration" switch
+  ' switch "$system_profile" "$system_result"
+fi
+
+./home-result/activate
