@@ -23,7 +23,7 @@ let
       ${lib.getExe pkgs.jq} --null-input --arg url "''${proxyUrl%/}/v1" \
         '{providers: {openai: {baseUrl: $url, apiKey: "$OPENAI_API_KEY"}}}' \
         > "$PI_CODING_AGENT_DIR/models.json"
-      exec ${lib.getExe config.programs.pi-coding-agent.package} --no-extensions "$@"
+      exec ${lib.getExe config.programs.pi-coding-agent.package} --approve --no-extensions "$@"
     '';
   };
   supervise = pkgs.writeShellApplication {

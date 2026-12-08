@@ -3,8 +3,10 @@
 ## Local sandbox
 
 Run `agent --nono` (or `pi-nono`) from a trusted project checkout. Plain `pi`,
-plain `agent`, and `pi-web` are unchanged. The sandbox uses separate, temporary
-Pi state and does not load Pi extensions, including automatic direnv loading.
+plain `agent`, and `pi-web` are unchanged. Pi trusts the checkout for the
+sandboxed run without changing the host's saved trust decisions. The sandbox
+uses temporary Pi state and still disables extension discovery and automatic
+direnv loading.
 Use `pi-nono --exec COMMAND` to run a development command with the same policy.
 
 Pi runs in the original host checkout at the same path. It inherits `AGENTS.md`
