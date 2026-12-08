@@ -1,5 +1,25 @@
 # Pi environments and worktrees
 
+## Local sandbox
+
+Run `agent --nono` (or `pi-nono`) from a trusted project checkout. Plain `pi`,
+plain `agent`, and `pi-web` are unchanged. The sandbox uses separate, temporary
+Pi state and does not load Pi extensions, including automatic direnv loading.
+Use `pi-nono --exec COMMAND` to run a development command with the same policy.
+
+The launcher reads the existing OpenAI EU entry from the desktop keyring
+(`application=pi`, `host=eu.api.openai.com`, `service=openai`). Nono injects
+it into requests to OpenAI EU. The sandbox inherits neither the real key nor
+your shell environment, and it has no keyring, 1Password, or Docker socket.
+Keep secrets out of the checkout itself: the agent can read and write it,
+including untracked files. Nix store paths are readable too.
+
+For MediKitRequest, start Aidbox and PostgreSQL on the host and connect to
+`127.0.0.1:8888` and `127.0.0.1:5432` inside the sandbox. Landlock allows TCP
+connects on those destination ports, including at non-loopback addresses. It
+does not restrict the address. The Nix daemon socket is available for builds;
+keep the sandbox's host user out of Nix's `trusted-users`.
+
 ## Environments and worktrees
 
 `agent-worktree` creates a worktree and starts `agent` there. For `agent` and
