@@ -9,12 +9,36 @@ let
   jsonFormat = pkgs.formats.json { };
   profile = jsonFormat.generate "nono-pi.json" cfg.settings;
   openAiHost = "eu.api.openai.com";
-  piSettings = jsonFormat.generate "pi-nono-settings.json" {
-    defaultProvider = "openai";
-    defaultModel = "gpt-6.2-sol";
-    enableAnalytics = false;
-    enableInstallTelemetry = false;
-  };
+  uiSettingNames = [
+    "autocompleteMaxVisible"
+    "collapseChangelog"
+    "defaultThinkingLevel"
+    "doubleEscapeAction"
+    "editorPaddingX"
+    "fullscreenCopyOnSelect"
+    "fullscreenExitOutput"
+    "fullscreenScrollbar"
+    "fullscreenWheelScrollLines"
+    "hideThinkingBlock"
+    "markdown"
+    "outputPad"
+    "quietStartup"
+    "showHardwareCursor"
+    "terminal"
+    "theme"
+    "tuiMode"
+  ];
+  piSettings = jsonFormat.generate "pi-nono-settings.json" (
+    lib.filterAttrs (
+      name: _: builtins.elem name uiSettingNames
+    ) config.programs.pi-coding-agent.settings
+    // {
+      defaultProvider = "openai";
+      defaultModel = "gpt-6.2-sol";
+      enableAnalytics = false;
+      enableInstallTelemetry = false;
+    }
+  );
   startPi = pkgs.writeShellApplication {
     name = "start-sandboxed-pi";
     text = ''
