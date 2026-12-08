@@ -1,0 +1,99 @@
+diff --git i/src/auth/Fingerprint.cpp w/src/auth/Fingerprint.cpp
+index 2c9c196..fda086f 100644
+--- i/src/auth/Fingerprint.cpp
++++ w/src/auth/Fingerprint.cpp
+@@ -99,6 +99,7 @@ void CFingerprint::init() {
+             return;
+         Log::logger->log(Log::INFO, "fprint: PrepareForSleep (start: {})", start);
+         m_sDBUSState.sleeping = start;
++        g_pHyprlock->enqueueForceUpdateTimers();
+         if (!m_sDBUSState.sleeping && !m_sDBUSState.verifying)
+             startVerify();
+     });
+@@ -115,9 +116,9 @@ std::optional<std::string> CFingerprint::getLastFailText() {
+ }
+
+ std::optional<std::string> CFingerprint::getLastPrompt() {
+-    if (!m_sPrompt.empty())
+-        return std::optional(m_sPrompt);
+-    return std::nullopt;
++    if (m_sDBUSState.sleeping || m_sPrompt.empty())
++        return "Fingerprint reader unavailable";
++    return m_sPrompt;
+ }
+
+ bool CFingerprint::checkWaiting() {
+@@ -156,7 +157,7 @@ bool CFingerprint::createDeviceProxy() {
+     m_sDBUSState.device->uponSignal("PropertiesChanged")
+         .onInterface("org.freedesktop.DBus.Properties")
+         .call([this](const std::string& interface, const std::map<std::string, sdbus::Variant>& properties) {
+-            if (!isSignalFromService(FPRINT) || interface != DEVICE || m_sDBUSState.done)
++            if (!isSignalFromService(FPRINT) || interface != DEVICE || m_sDBUSState.done || m_sDBUSState.sleeping)
+                 return;
+
+             try {
+@@ -241,16 +242,21 @@ void CFingerprint::handleVerifyStatus(const std::string& result, bool done) {
+     else if (retry)
+         g_pHyprlock->enqueueForceUpdateTimers();
+
+-    if (done || m_sDBUSState.abort)
++    if (done || m_sDBUSState.abort) {
+         m_sDBUSState.done = true;
++        m_sPrompt.clear();
++        g_pHyprlock->enqueueForceUpdateTimers();
++    }
+ }
+
+ void CFingerprint::claimDevice() {
+     const auto currentUser = ""; // Empty string means use the caller's id.
+     m_sDBUSState.device->callMethodAsync("Claim").onInterface(DEVICE).withArguments(currentUser).uponReplyInvoke([this](std::optional<sdbus::Error> e) {
+-        if (e)
++        if (e) {
+             Log::logger->log(Log::WARN, "fprint: could not claim device, {}", e->what());
+-        else {
++            m_sPrompt.clear();
++            g_pHyprlock->enqueueForceUpdateTimers();
++        } else {
+             Log::logger->log(Log::INFO, "fprint: claimed device");
+             startVerify();
+         }
+@@ -260,8 +266,11 @@ void CFingerprint::claimDevice() {
+ void CFingerprint::startVerify(bool isRetry) {
+     m_sDBUSState.verifying = true;
+     if (!m_sDBUSState.device) {
+-        if (!createDeviceProxy())
++        if (!createDeviceProxy()) {
++            m_sPrompt.clear();
++            g_pHyprlock->enqueueForceUpdateTimers();
+             return;
++        }
+
+         claimDevice();
+         return;
+@@ -270,6 +279,7 @@ void CFingerprint::startVerify(bool isRetry) {
+     m_sDBUSState.device->callMethodAsync("VerifyStart").onInterface(DEVICE).withArguments(finger).uponReplyInvoke([this, isRetry](std::optional<sdbus::Error> e) {
+         if (e) {
+             Log::logger->log(Log::WARN, "fprint: could not start verifying, {}", e->what());
++            m_sPrompt.clear();
+             if (isRetry)
+                 m_sFailureReason = "Fingerprint auth disabled (failed to restart)";
+
+@@ -287,6 +297,8 @@ void CFingerprint::startVerify(bool isRetry) {
+
+ bool CFingerprint::stopVerify() {
+     m_sDBUSState.verifying = false;
++    m_sPrompt.clear();
++    g_pHyprlock->enqueueForceUpdateTimers();
+     if (!m_sDBUSState.device)
+         return false;
+     try {
+@@ -321,6 +333,9 @@ void CFingerprint::restartVerification() {
+     // Release clears the proxy even if the old device is already gone.
+     releaseDevice();
+
++    m_sPrompt = "Reconnecting fingerprint reader...";
++    g_pHyprlock->enqueueForceUpdateTimers();
++
+     // A USB reader may still be reconnecting after resume.
+     g_pHyprlock->addTimer(
+         std::chrono::seconds(2),
