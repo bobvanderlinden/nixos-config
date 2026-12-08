@@ -5,9 +5,9 @@ description: Diagnose and fix Nix build or switch failures in this configuration
 
 Use this skill when a Nix build, evaluation, or switch fails.
 
-Run `nix run --impure .#switch` or `nix run --impure .#switch-home` by default.
+Run `./scripts/switch system --plain` from the repository root. For a Home Manager-only switch, use `./scripts/switch home --plain`. Both commands build with `iets` if installed, or `nix` otherwise.
 
-Read the full failure, identify the first actionable error, and try one fix at a time. Keep every build fix in its own commit, then rerun `nix run --impure .#switch`. Do not bury a fix in a flake-update commit.
+Read the full failure, identify the first actionable error, and try one fix at a time. Keep every build fix in its own commit, then rerun the same switch script. Do not bury a fix in a flake-update commit.
 
 Use this order when choosing a fix:
 

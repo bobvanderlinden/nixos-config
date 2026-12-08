@@ -328,25 +328,13 @@
       let
         pkgs = mkPkgs { inherit system; };
         iets = inputs.iets.packages.${system}.static;
-        switchPreamble = ''
-          case "$#:$*" in
-            0:) plain=false ;;
-            1:--plain) plain=true ;;
-            *) echo "Usage: ''${0##*/} [--plain]" >&2; exit 2 ;;
-          esac
-
-          export IMPURITY_PATH="$PWD"
-          HOSTNAME="''${HOSTNAME-$(hostname)}"
-
-          build_configuration() {
-            local -a build=(${pkgs.lib.getExe' iets "iets"} build --impure --keep-going)
-            if "$plain"; then
-              "''${build[@]}" --log-format raw "$@" > /dev/null
-            else
-              "''${build[@]}" --log-format internal-json "$@" 2>&1 > /dev/null | nom --json
-            fi
-          }
-        '';
+        switchScript = builtins.readFile ./scripts/switch;
+        switchRuntimeInputs = [
+          iets
+          pkgs.nix-output-monitor
+          pkgs.coin
+          pkgs.coreutils
+        ];
       in
       {
         checks = pkgs.lib.optionalAttrs (system == "x86_64-linux") {
@@ -464,11 +452,11 @@
             let
               switch-home = pkgs.writeShellApplication {
                 name = "switch-home";
-                text = switchPreamble + ''
-                  build_configuration --out-link home-result ${self}#nixosConfigurations."$HOSTNAME".config.home-manager.users.\""$USER"\".home.activationPackage
-                  ./home-result/activate
-                '';
-                runtimeInputs = [ pkgs.nix-output-monitor ];
+                text = ''
+                  set -- home "$@"
+                ''
+                + switchScript;
+                runtimeInputs = switchRuntimeInputs;
               };
             in
             "${switch-home}/bin/switch-home";
@@ -480,27 +468,11 @@
             let
               switch = pkgs.writeShellApplication {
                 name = "switch";
-                text = switchPreamble + ''
-                  # iets can return multiple build outputs in a different order than requested.
-                  build_configuration --out-link system-result \
-                    ${self}#nixosConfigurations."$HOSTNAME".config.system.build.toplevel
-                  build_configuration --out-link home-result \
-                    ${self}#nixosConfigurations."$HOSTNAME".config.home-manager.users.\""$USER"\".home.activationPackage
-                  if [[ "$(readlink --canonicalize system-result)" != "$(readlink --canonicalize /nix/var/nix/profiles/system)" ]]
-                  then
-                    ${pkgs.coin}/bin/coin
-                    system_result="$(readlink system-result)"
-                    switch_system_command="nix-env -p /nix/var/nix/profiles/system --set \"$system_result\" && \"$system_result/bin/switch-to-configuration\" switch"
-                    if [[ -e /run/wrappers/bin/pkexec ]]
-                    then
-                      /run/wrappers/bin/pkexec ${pkgs.runtimeShell} -c "$switch_system_command"
-                    else
-                      /run/wrappers/bin/sudo ${pkgs.runtimeShell} -c "$switch_system_command"
-                    fi
-                  fi
-                  ./home-result/activate
-                '';
-                runtimeInputs = [ pkgs.nix-output-monitor ];
+                text = ''
+                  set -- system "$@"
+                ''
+                + switchScript;
+                runtimeInputs = switchRuntimeInputs;
               };
             in
             "${switch}/bin/switch";
