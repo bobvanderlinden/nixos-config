@@ -9,5 +9,6 @@ hyprlock.overrideAttrs (previousAttrs: {
     })
     # Wait for USB reconnect and recreate the device proxy before claiming it.
     ./fingerprint-retry.patch
+    ./fingerprint-status.patch
   ];
 })

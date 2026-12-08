@@ -312,7 +312,19 @@ in
           outer_color = "rgba(255, 255, 255, 0.1)";
           outline_thickness = 1;
         };
-        auth.fingerprint.enabled = true;
+        label = {
+          text = "$FPRINTPROMPT";
+          position = "0, -350";
+          halign = "center";
+          valign = "center";
+          font_size = 18;
+          color = "rgba(255, 255, 255, 0.8)";
+        };
+        auth.fingerprint = {
+          enabled = true;
+          ready_message = "Scan your fingerprint to unlock";
+          present_message = "Reading fingerprint...";
+        };
         animations.enabled = false;
       };
     };
