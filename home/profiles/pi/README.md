@@ -6,7 +6,9 @@ Run `agent --nono` (or `pi-nono`) from a trusted project checkout. Plain `pi`,
 plain `agent`, and `pi-web` are unchanged. Pi trusts the checkout for the
 sandboxed run without changing the host's saved trust decisions. The sandbox
 uses temporary Pi state and still disables extension discovery and automatic
-direnv loading.
+direnv loading. It reuses Home Manager's display preferences, including the TUI
+mode, output padding, and built-in theme selection. It does not copy custom
+theme files, keybindings, or host session history.
 Use `pi-nono --exec COMMAND` to run a development command with the same policy.
 
 Pi runs in the original host checkout at the same path. It inherits `AGENTS.md`
