@@ -9,6 +9,28 @@ let
   jsonFormat = pkgs.formats.json { };
   profile = jsonFormat.generate "nono-pi.json" cfg.settings;
   openAiHost = "eu.api.openai.com";
+  extensionDirectory = ../../profiles/pi/extensions;
+  extensionFiles = with lib.fileset; toSource {
+    root = extensionDirectory;
+    fileset = unions [
+      (extensionDirectory + "/direnv.ts")
+      (extensionDirectory + "/nix-session.ts")
+      (extensionDirectory + "/parent-agent-skills.ts")
+      (extensionDirectory + "/process.ts")
+      (extensionDirectory + "/secret-filter.ts")
+      (extensionDirectory + "/session-status.ts")
+      (extensionDirectory + "/subagent")
+    ];
+  };
+  piWithoutMcp = pkgs.writeShellApplication {
+    name = "pi-nono-no-mcp";
+    text = ''
+      exec ${lib.getExe config.programs.pi-coding-agent.package} --no-mcp "$@"
+    '';
+  };
+  subagentSettings = jsonFormat.generate "pi-nono-subagent.json" {
+    executable = lib.getExe piWithoutMcp;
+  };
   uiSettingNames = [
     "autocompleteMaxVisible"
     "collapseChangelog"
@@ -47,7 +69,18 @@ let
       ${lib.getExe pkgs.jq} --null-input --arg url "''${proxyUrl%/}/v1" \
         '{providers: {openai: {baseUrl: $url, apiKey: "$OPENAI_API_KEY"}}}' \
         > "$PI_CODING_AGENT_DIR/models.json"
-      exec ${lib.getExe config.programs.pi-coding-agent.package} --approve --no-extensions "$@"
+      export XDG_CACHE_HOME="$PI_CODING_AGENT_DIR/cache"
+      export XDG_CONFIG_HOME="$PI_CODING_AGENT_DIR/config"
+      export XDG_DATA_HOME="$PI_CODING_AGENT_DIR/data"
+      export XDG_STATE_HOME="$PI_CODING_AGENT_DIR/state"
+      exec ${lib.getExe piWithoutMcp} --approve \
+        --extension ${extensionFiles}/direnv.ts \
+        --extension ${extensionFiles}/nix-session.ts \
+        --extension ${extensionFiles}/parent-agent-skills.ts \
+        --extension ${extensionFiles}/process.ts \
+        --extension ${extensionFiles}/secret-filter.ts \
+        --extension ${extensionFiles}/session-status.ts \
+        --extension ${extensionFiles}/subagent/index.ts "$@"
     '';
   };
   supervise = pkgs.writeShellApplication {
@@ -67,9 +100,14 @@ let
       state="$(mktemp --directory "${config.xdg.stateHome}/pi-nono/session.XXXXXXXX")"
       trap 'rm -rf -- "$state"' EXIT
       cp ${piSettings} "$state/settings.json"
+      cp ${subagentSettings} "$state/subagent.json"
       export PI_CODING_AGENT_DIR="$state"
 
       grants=()
+      statebusSocket="/run/user/$UID/statebus-pub.sock"
+      if [[ -S "$statebusSocket" ]]; then
+        grants+=(--allow-unix-socket "$statebusSocket")
+      fi
       skills=()
       instructions=()
       contextFiles=(AGENTS.override.md AGENTS.md AGENTS.MD CLAUDE.md CLAUDE.MD)
@@ -139,6 +177,7 @@ let
       fi
       export PI_NONO_OPENAI_KEY
       ${lib.getExe cfg.package} run --profile ${profile} --allow-cwd --allow "$state" \
+        --suppress-save-prompt /run/nscd/socket \
         "''${grants[@]}" -- "''${command[@]}"
     '';
   };
@@ -184,6 +223,7 @@ in
             "LANG"
             "PATH"
             "PI_CODING_AGENT_DIR"
+            "HYPR_WINDOW_ADDRESS"
           ];
           set_vars = {
             NIX_REMOTE = "daemon";
@@ -222,6 +262,7 @@ in
           HOME="$HOME" USER="$USER" LOGNAME="$USER" \
           PATH="${toolPath}:/run/current-system/sw/bin" \
           TERM="''${TERM:-xterm-256color}" COLORTERM="''${COLORTERM:-}" LANG="''${LANG:-C.UTF-8}" \
+          HYPR_WINDOW_ADDRESS="''${HYPR_WINDOW_ADDRESS:-}" \
           XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:?}" \
           DBUS_SESSION_BUS_ADDRESS="''${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}" \
           ${lib.getExe supervise} "$@"
