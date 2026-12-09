@@ -46,13 +46,13 @@ let
 in
 cudaPackages.backendStdenv.mkDerivation (finalAttrs: {
   pname = "strata";
-  version = "0.2.24";
+  version = "0.2.29";
 
   src = fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-+8cLd0v9By4UkIjYvJlEmZruvFONseZGHxMpzlOUsLE=";
+    hash = "sha256-R6x4TS2vj+8aZYD5hf2Jh5QJ5G9BGKelgNyRwxhM6f0=";
   };
 
   # The engine sources are in engine/, the setup and server in terminal/.
