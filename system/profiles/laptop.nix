@@ -329,8 +329,8 @@
   services.systemd-lock-handler.enable = true;
   services.greetd.autologinKeyring.enable = true;
 
-  # Fingerprint reader
-  security.pam.services.hyprlock = { };
+  # Hyprlock uses fprintd directly. Keep PAM from claiming the same reader.
+  security.pam.services.hyprlock.fprintAuth = false;
 
   programs.fish.enable = true;
   programs.bash.completion.enable = true;
