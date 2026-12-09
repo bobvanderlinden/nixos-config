@@ -33,6 +33,14 @@ $ home-manager switch --impure --flake .
 $ nixos-rebuild --impure --flake . switch --use-remote-sudo
 ```
 
+### Switch Pi projects
+
+In the Pi-Bolt terminal UI, run `/project-handoff ~/projects/other-project`. Relative paths are resolved from the current session's directory. Pi uses the current model to summarize the conversation, then opens the summary for review. Save it to switch projects, or cancel to stay in the current session.
+
+Pi saves the Markdown handoff with the destination's session data, outside both working trees. It opens a fresh session in the destination and drafts a prompt to read the handoff. Submit the draft when ready. The original session remains available through `/resume`; files and uncommitted changes stay where they are.
+
+### Updates
+
 To update nixpkgs and others I usually do:
 
 ```sh

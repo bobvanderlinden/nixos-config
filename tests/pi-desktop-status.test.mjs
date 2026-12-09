@@ -150,10 +150,10 @@ test("task naming uses the saved title and persists a repository override", asyn
   assert.equal(state.latest().sessionStatus, "idle");
 });
 
-test("without a Git remote, use Pi's launch directory instead of the session directory", async () => {
+test("without a Git remote, use the current session's directory for the repository label", async () => {
   const state = fixture("session-status", false);
+  state.context.cwd = "/destination";
   await state.handlers.get("session_start")({}, state.context);
   state.connect();
-  assert.equal(state.latest().repository, "project");
-  assert.equal(state.latest().cwd, "/project");
+  assert.equal(state.latest().repository, "destination");
 });

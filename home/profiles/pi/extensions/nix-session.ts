@@ -296,17 +296,16 @@ export default function (pi: ExtensionAPI) {
     return `Active Nix session packages: ${formatPackageList(activePackages)}`
   }
 
-  const bashTool = createBashTool(process.cwd(), {
-    spawnHook: ({ command, cwd, env }) => ({
-      command,
-      cwd,
-      env: materializeEnvironment(env, nixEnvironment),
-    }),
-  })
-
   pi.registerTool({
-    ...bashTool,
-    execute: async (toolCallId, params, signal, onUpdate) => {
+    ...createBashTool("."),
+    async execute(toolCallId, params, signal, onUpdate, context) {
+      const bashTool = createBashTool(context.cwd, {
+        spawnHook: ({ command, cwd, env }) => ({
+          command,
+          cwd,
+          env: materializeEnvironment(env, nixEnvironment),
+        }),
+      })
       return bashTool.execute(toolCallId, params, signal, onUpdate)
     },
   })
