@@ -497,15 +497,19 @@ in
       enable = true;
       # To prepare for default config deprecation.
       enableDefaultConfig = false;
-      settings."*" = { };
-      extraConfig = ''
-        Host github.com gist.github.com
-          User git
-          IdentityFile ~/.ssh/github_ed25519
-
-        Host *
-          ServerAliveInterval 180
-      '';
+      settings = {
+        "github.com" = lib.hm.dag.entryBefore [ "*" ] {
+          User = "git";
+          IdentityFile = "~/.ssh/github_ed25519";
+          IdentitiesOnly = true;
+          KexAlgorithms = "mlkem768x25519-sha256,sntrup761x25519-sha512";
+        };
+        "gist.github.com" = lib.hm.dag.entryBefore [ "*" ] {
+          User = "git";
+          IdentityFile = "~/.ssh/github_ed25519";
+        };
+        "*".ServerAliveInterval = 180;
+      };
     };
     programs.fzf = {
       enable = true;
