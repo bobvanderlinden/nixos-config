@@ -12,7 +12,7 @@ type BackgroundJobs = {
   jobs: { id: string; wakesAgent: boolean }[]
 }
 
-async function repositoryAtLaunch(pi: ExtensionAPI, cwd: string): Promise<string> {
+async function repositoryForDirectory(pi: ExtensionAPI, cwd: string): Promise<string> {
   const origin = await pi.exec("git", ["config", "--get", "remote.origin.url"], { cwd }).catch(() => null)
   if (origin?.code === 0) {
     const remote = origin.stdout.trim()
@@ -33,13 +33,12 @@ export default function (pi: ExtensionAPI) {
   const uid = process.getuid?.() ?? Number(process.env.UID ?? 0)
   const socketPath = `/run/user/${uid}/statebus-pub.sock`
   const windowAddress = process.env.HYPR_WINDOW_ADDRESS ?? null
-  const launchDirectory = process.cwd()
   const backgroundJobs = new Map<string, BackgroundJobs>()
   let socket: net.Socket | undefined
   let reconnectTimer: NodeJS.Timeout | undefined
   let context: ExtensionContext | undefined
   let working = false
-  let launchRepository = basename(launchDirectory) || launchDirectory
+  let sessionRepository: string
   let taskRepository: string | undefined
   let published: { key: string; title: string; repository: string; sessionStatus: SessionStatus; updatedAt: number } | undefined
 
@@ -47,7 +46,7 @@ export default function (pi: ExtensionAPI) {
     if (!context) return
     const key = context.sessionManager.getSessionFile() ?? `${context.cwd}:${process.pid}`
     const title = pi.getSessionName() || "Untitled session"
-    const repository = taskRepository ?? launchRepository
+    const repository = taskRepository ?? sessionRepository
     const sessionId = context.sessionManager.getSessionId()
     const waiting = [...backgroundJobs.values()].some(snapshot =>
       snapshot.sessionId === sessionId && snapshot.jobs.some(job => job.wakesAgent))
@@ -125,7 +124,7 @@ export default function (pi: ExtensionAPI) {
   })
 
   pi.on("session_start", async (_event, nextContext) => {
-    launchRepository = await repositoryAtLaunch(pi, launchDirectory)
+    sessionRepository = await repositoryForDirectory(pi, nextContext.cwd)
     taskRepository = undefined
     for (const entry of nextContext.sessionManager.getEntries()) {
       if (entry.type === "custom" && entry.customType === TASK_ENTRY) {
