@@ -232,8 +232,9 @@ export default function processExtension(pi: ExtensionAPI) {
     const status = entry?.status ?? "completed"
     const color = status === "completed" ? "success" : status === "failed" ? "error" : "warning"
     const label = entry ? `${entry.name} ${theme.fg("dim", `(${entry.id})`)}` : "Process"
+    const command = entry?.command ? `\n${theme.fg("muted", entry.command)}` : ""
     const output = entry ? `\n${theme.fg("dim", `Output: ${entry.outputPath}`)}` : ""
-    return new Text(`${theme.fg(color, `[process ${status}]`)} ${label}${output}`, 0, 0)
+    return new Text(`${theme.fg(color, `[process ${status}]`)} ${label}${command}${output}`, 0, 0)
   })
 
   pi.registerCommand("processes", {
@@ -288,8 +289,10 @@ export default function processExtension(pi: ExtensionAPI) {
       ),
     }),
     renderCall(args, theme) {
-      const label = args.name ?? defaultName(args.command)
-      return new Text(`${theme.fg("toolTitle", theme.bold("process_start "))}${theme.fg("muted", label)}`, 0, 0)
+      const title = theme.fg("toolTitle", theme.bold("process_start"))
+      const label = args.name ? ` ${theme.fg("muted", args.name)}` : ""
+      const command = args.command ? `\n${theme.fg("muted", args.command)}` : ""
+      return new Text(`${title}${label}${command}`, 0, 0)
     },
     async execute(_toolCallId, params, _signal, _onUpdate, context) {
       const entry = startProcess(context, {
