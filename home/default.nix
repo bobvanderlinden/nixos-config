@@ -103,6 +103,7 @@ in
     ./profiles/quickshell
     ./profiles/wl-kbptr
     ./profiles/pi
+    ./profiles/claude-code
     ./profiles/voice-transcription.nix
     ./profiles/t3code.nix
   ];
