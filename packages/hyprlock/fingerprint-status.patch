@@ -1,16 +1,17 @@
 diff --git a/src/auth/Fingerprint.cpp b/src/auth/Fingerprint.cpp
-index 2c9c196..d60292a 100644
+index 2c9c196..a636cb4 100644
 --- a/src/auth/Fingerprint.cpp
 +++ b/src/auth/Fingerprint.cpp
-@@ -65,6 +65,7 @@ static std::map<std::string, MatchResult> s_mapStringToTestType = {{"verify-no-m
+@@ -65,6 +65,8 @@ static std::map<std::string, MatchResult> s_mapStringToTestType = {{"verify-no-m
  CFingerprint::CFingerprint() {
      static const auto FINGERPRINTREADY   = g_pConfigManager->getValue<Hyprlang::STRING>("auth:fingerprint:ready_message");
      m_sFingerprintReady                  = *FINGERPRINTREADY;
-+    m_sPrompt                            = "Starting fingerprint reader...";
++    // Don't show the unavailable icon while waiting for the initial connection.
++    m_sPrompt                            = " ";
      static const auto FINGERPRINTPRESENT = g_pConfigManager->getValue<Hyprlang::STRING>("auth:fingerprint:present_message");
      m_sFingerprintPresent                = *FINGERPRINTPRESENT;
  }
-@@ -76,6 +77,8 @@ CFingerprint::~CFingerprint() {
+@@ -76,6 +78,8 @@ CFingerprint::~CFingerprint() {
  void CFingerprint::init() {
      if (!g_dbus->m_connection || !g_dbus->m_freedesktopLogin1) {
          Log::logger->log(Log::ERR, "fprint: Missing dbus proxy?");
@@ -19,7 +20,7 @@ index 2c9c196..d60292a 100644
          return;
      }
 
-@@ -84,6 +87,8 @@ void CFingerprint::init() {
+@@ -84,6 +88,8 @@ void CFingerprint::init() {
          .uponReplyInvoke([this](std::optional<sdbus::Error> e, sdbus::Variant preparingForSleep) {
              if (e) {
                  Log::logger->log(Log::WARN, "fprint: Failed getting value for PreparingForSleep: {}", e->what());
@@ -28,7 +29,7 @@ index 2c9c196..d60292a 100644
                  return;
              }
              m_sDBUSState.sleeping = preparingForSleep.get<bool>();
-@@ -99,6 +104,7 @@ void CFingerprint::init() {
+@@ -99,6 +105,7 @@ void CFingerprint::init() {
              return;
          Log::logger->log(Log::INFO, "fprint: PrepareForSleep (start: {})", start);
          m_sDBUSState.sleeping = start;
@@ -36,20 +37,21 @@ index 2c9c196..d60292a 100644
          if (!m_sDBUSState.sleeping && !m_sDBUSState.verifying)
              startVerify();
      });
-@@ -115,9 +121,9 @@ std::optional<std::string> CFingerprint::getLastFailText() {
+@@ -115,9 +122,10 @@ std::optional<std::string> CFingerprint::getLastFailText() {
  }
 
  std::optional<std::string> CFingerprint::getLastPrompt() {
 -    if (!m_sPrompt.empty())
 -        return std::optional(m_sPrompt);
 -    return std::nullopt;
++    // The lock screen only displays a crossed-out fingerprint when scanning is unavailable.
 +    if (m_sDBUSState.sleeping || m_sPrompt.empty())
-+        return "Fingerprint reader unavailable";
-+    return m_sPrompt;
++        return "󰺱";
++    return " ";
  }
 
  bool CFingerprint::checkWaiting() {
-@@ -156,7 +162,7 @@ bool CFingerprint::createDeviceProxy() {
+@@ -156,7 +164,7 @@ bool CFingerprint::createDeviceProxy() {
      m_sDBUSState.device->uponSignal("PropertiesChanged")
          .onInterface("org.freedesktop.DBus.Properties")
          .call([this](const std::string& interface, const std::map<std::string, sdbus::Variant>& properties) {
@@ -58,7 +60,7 @@ index 2c9c196..d60292a 100644
                  return;
 
              try {
-@@ -241,16 +247,21 @@ void CFingerprint::handleVerifyStatus(const std::string& result, bool done) {
+@@ -241,16 +249,21 @@ void CFingerprint::handleVerifyStatus(const std::string& result, bool done) {
      else if (retry)
          g_pHyprlock->enqueueForceUpdateTimers();
 
@@ -83,7 +85,7 @@ index 2c9c196..d60292a 100644
              Log::logger->log(Log::INFO, "fprint: claimed device");
              startVerify();
          }
-@@ -260,8 +271,11 @@ void CFingerprint::claimDevice() {
+@@ -260,8 +273,11 @@ void CFingerprint::claimDevice() {
  void CFingerprint::startVerify(bool isRetry) {
      m_sDBUSState.verifying = true;
      if (!m_sDBUSState.device) {
@@ -96,7 +98,7 @@ index 2c9c196..d60292a 100644
 
          claimDevice();
          return;
-@@ -270,6 +284,7 @@ void CFingerprint::startVerify(bool isRetry) {
+@@ -270,6 +286,7 @@ void CFingerprint::startVerify(bool isRetry) {
      m_sDBUSState.device->callMethodAsync("VerifyStart").onInterface(DEVICE).withArguments(finger).uponReplyInvoke([this, isRetry](std::optional<sdbus::Error> e) {
          if (e) {
              Log::logger->log(Log::WARN, "fprint: could not start verifying, {}", e->what());
@@ -104,7 +106,7 @@ index 2c9c196..d60292a 100644
              if (isRetry)
                  m_sFailureReason = "Fingerprint auth disabled (failed to restart)";
 
-@@ -287,6 +302,8 @@ void CFingerprint::startVerify(bool isRetry) {
+@@ -287,6 +304,8 @@ void CFingerprint::startVerify(bool isRetry) {
 
  bool CFingerprint::stopVerify() {
      m_sDBUSState.verifying = false;
@@ -113,13 +115,3 @@ index 2c9c196..d60292a 100644
      if (!m_sDBUSState.device)
          return false;
      try {
-@@ -321,6 +338,9 @@ void CFingerprint::restartVerification() {
-     // Release clears the proxy even if the old device is already gone.
-     releaseDevice();
-
-+    m_sPrompt = "Reconnecting fingerprint reader...";
-+    g_pHyprlock->enqueueForceUpdateTimers();
-+
-     // A USB reader may still be reconnecting after resume.
-     g_pHyprlock->addTimer(
-         std::chrono::seconds(2),
