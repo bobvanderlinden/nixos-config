@@ -76,7 +76,7 @@ in
     serviceConfig = {
       Type = "notify";
       DynamicUser = true;
-      ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd --exit-idle-time=5min 127.0.0.1:${backendPort}";
+      ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd --exit-idle-time=1h 127.0.0.1:${backendPort}";
     };
   };
 
