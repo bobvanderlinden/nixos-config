@@ -1,0 +1,5 @@
+{
+  "name": "session-status",
+  "description": "Publish Claude Code session status to statebus, so the desktop shows which agents are running.",
+  "version": "0.1.0"
+}
