@@ -318,14 +318,11 @@ in
           position = "0, -350";
           halign = "center";
           valign = "center";
-          font_size = 18;
+          font_family = "SauceCodePro Nerd Font";
+          font_size = 24;
           color = "rgba(255, 255, 255, 0.8)";
         };
-        auth.fingerprint = {
-          enabled = true;
-          ready_message = "Scan your fingerprint to unlock";
-          present_message = "Reading fingerprint...";
-        };
+        auth.fingerprint.enabled = true;
         animations.enabled = false;
       };
     };
