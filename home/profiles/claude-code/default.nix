@@ -12,6 +12,16 @@ in
 {
   programs.claude-code = {
     enable = true;
+    # Merge these into ~/.claude/settings.json on activation instead of linking a read-only
+    # file, so Claude Code can still write its own settings (/config, permission approvals).
+    mutableSettings = true;
+    settings = {
+      theme = "auto";
+      # Experimental: Claude writes JavaScript that makes several tool calls in one step.
+      # Only read from user settings, not project settings.
+      # https://code.claude.com/docs/en/code-mode
+      env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE = "1";
+    };
     plugins.session-status = sessionStatusPlugin;
   };
 }
