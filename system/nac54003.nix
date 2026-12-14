@@ -27,6 +27,36 @@
     package = config.boot.kernelPackages.nvidiaPackages.latest;
   };
 
+  # forge (home cluster) as a Nix remote builder. It accepts builds from the
+  # key below as `nix-builder` (services.nixRemoteBuilder in the cluster repo).
+  # forge powers itself off when idle: wake it with Wake-on-LAN first.
+  nix.distributedBuilds = true;
+  nix.settings.builders-use-substitutes = true;
+  nix.buildMachines = [
+    {
+      hostName = "192.168.1.17";
+      sshUser = "nix-builder";
+      protocol = "ssh-ng";
+      sshKey = "/etc/nix/forge-builder/id_ed25519";
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      maxJobs = 12;
+      speedFactor = 4;
+      supportedFeatures = [
+        "nixos-test"
+        "benchmark"
+        "big-parallel"
+        "kvm"
+      ];
+    }
+  ];
+  programs.ssh.knownHosts.forge = {
+    hostNames = [ "192.168.1.17" ];
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP9wBLSQkLn5qwTss9AQaVDC9oDUqhDwrnEXJnPImFXt";
+  };
+
   hardware.enableAllFirmware = true;
   hardware.enableRedistributableFirmware = true;
   hardware.firmware = [ pkgs.linux-firmware ];
