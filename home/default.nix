@@ -426,6 +426,8 @@ in
       enable = true;
       settings = {
         git.overrideGpg = true;
+        # Periodic fetches trip the UniFi IPS (repeated SSH to github.com)
+        git.autoFetch = false;
         customCommands = [
           {
             key = "N";
