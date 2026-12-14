@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/nix-session\" hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

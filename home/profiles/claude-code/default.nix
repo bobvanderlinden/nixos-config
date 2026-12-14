@@ -1,13 +1,13 @@
 { pkgs, ... }:
 let
-  # Patch the hook script's shebang so it does not depend on python3 being on PATH.
-  sessionStatusPlugin = pkgs.runCommand "claude-code-session-status" {
-    nativeBuildInputs = [ pkgs.python3 ];
-  } ''
-    cp -r ${./plugins/session-status} $out
-    chmod -R u+w $out
-    patchShebangs $out/session-status.py
-  '';
+  # Patch the plugin scripts' shebangs so they do not depend on python3 being on PATH.
+  pythonPlugin =
+    name: source: script:
+    pkgs.runCommand "claude-code-${name}" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+      cp -r ${source} $out
+      chmod -R u+w $out
+      patchShebangs $out/${script}
+    '';
 in
 {
   programs.claude-code = {
@@ -22,6 +22,9 @@ in
       # https://code.claude.com/docs/en/code-mode
       env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE = "1";
     };
-    plugins.session-status = sessionStatusPlugin;
+    plugins = {
+      session-status = pythonPlugin "session-status" ./plugins/session-status "session-status.py";
+      nix-session = pythonPlugin "nix-session" ./plugins/nix-session "bin/nix-session";
+    };
   };
 }

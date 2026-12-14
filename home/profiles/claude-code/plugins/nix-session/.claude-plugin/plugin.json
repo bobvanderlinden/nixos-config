@@ -1,0 +1,5 @@
+{
+  "name": "nix-session",
+  "description": "Add temporary Nix packages to a Claude Code session, like Pi's nix-session extension.",
+  "version": "0.1.0"
+}

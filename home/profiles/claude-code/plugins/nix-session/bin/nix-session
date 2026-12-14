@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""
+Manage temporary Nix packages for a Claude Code session, like Pi's nix-session extension.
+
+Claude Code sources the session's CLAUDE_ENV_FILE before every Bash command. The
+SessionStart hook writes a line there that sources this session's package script,
+so packages added later reach every following Bash command, and a resumed session
+gets its packages back.
+
+Usage:
+  nix-session [add] PACKAGE...
+  nix-session remove PACKAGE...
+  nix-session list
+  nix-session clear
+  nix-session hook          (SessionStart hook; reads hook JSON on stdin)
+"""
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "claude-nix-session"
+STATE_VARIABLE = "NIX_SESSION_STATE"
+PACKAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+
+
+# --- hook ----------------------------------------------------------------------
+
+
+def hook() -> None:
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return
+    session_id = event.get("session_id")
+    env_file = os.environ.get("CLAUDE_ENV_FILE")
+    if not env_file or not isinstance(session_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+        return
+
+    state = STATE_DIR / session_id
+    bin_directory = os.path.dirname(os.path.abspath(__file__))
+    with open(env_file, "a") as file:
+        file.write(
+            f"export {STATE_VARIABLE}={shlex.quote(str(state))}\n"
+            f'case ":$PATH:" in *:{shlex.quote(bin_directory)}:*) ;; '
+            f'*) export PATH={shlex.quote(bin_directory)}":$PATH" ;; esac\n'
+            f'[ -f "${STATE_VARIABLE}.sh" ] && . "${STATE_VARIABLE}.sh"\n'
+        )
+
+
+# --- command -------------------------------------------------------------------
+
+
+def normalize(name: str) -> str:
+    name = name.strip().removeprefix("nixpkgs#")
+    if not PACKAGE_NAME.fullmatch(name):
+        sys.exit(
+            f"Invalid Nix package name: {name}. Use a nixpkgs attribute name without nixpkgs#, "
+            "for example sqlite or python312Packages.black."
+        )
+    return name
+
+
+def read_packages(state: Path) -> list[str]:
+    try:
+        packages = json.loads(state.with_suffix(".json").read_text()).get("packages", [])
+    except (OSError, ValueError, AttributeError):
+        return []
+    return sorted({package for package in packages if isinstance(package, str) and PACKAGE_NAME.fullmatch(package)})
+
+
+def build(packages: list[str]) -> list[str]:
+    """Build the packages and return the bin directories `nix shell` would put on PATH."""
+    if not packages:
+        return []
+    result = subprocess.run(
+        [
+            "nix",
+            "--extra-experimental-features",
+            "nix-command flakes",
+            "build",
+            "--no-link",
+            "--print-out-paths",
+            *(f"nixpkgs#{package}" for package in packages),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    if result.returncode != 0:
+        sys.exit(f"nix build failed for {', '.join(packages)}")
+    return [f"{path}/bin" for path in result.stdout.split() if os.path.isdir(f"{path}/bin")]
+
+
+def write_atomically(path: Path, content: str) -> None:
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(content)
+    temporary.replace(path)
+
+
+def save(state: Path, packages: list[str]) -> None:
+    path = ":".join(build(packages))
+    # The environment file is sourced before every command, maybe in a shell that
+    # already sourced it, so first remove the previous prefix.
+    script = 'if [ -n "${NIX_SESSION_PATH-}" ]; then PATH="${PATH#"$NIX_SESSION_PATH:"}"; fi\n'
+    if path:
+        script += f'NIX_SESSION_PATH={shlex.quote(path)}\nexport PATH="$NIX_SESSION_PATH:$PATH"\n'
+    else:
+        script += "unset NIX_SESSION_PATH\n"
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    write_atomically(state.with_suffix(".json"), json.dumps({"packages": packages}) + "\n")
+    write_atomically(state.with_suffix(".sh"), script)
+
+
+def command(arguments: list[str]) -> None:
+    state_value = os.environ.get(STATE_VARIABLE)
+    if not state_value:
+        sys.exit("nix-session only works inside a Claude Code session with the nix-session plugin.")
+    state = Path(state_value)
+    packages = read_packages(state)
+
+    action = arguments[0] if arguments else "list"
+    names = arguments[1:]
+    if action not in ("add", "remove", "list", "clear"):
+        action, names = "add", arguments
+    requested = [normalize(name) for name in names]
+
+    if action in ("add", "remove") and not requested:
+        sys.exit(f"nix-session {action} requires at least one package name")
+    if action == "add":
+        packages = sorted(set(packages) | set(requested))
+    elif action == "remove":
+        packages = sorted(set(packages) - set(requested))
+    elif action == "clear":
+        packages = []
+    if action != "list":
+        save(state, packages)
+
+    print(f"Active Nix session packages: {', '.join(packages) or 'none'}")
+    if action != "list":
+        print("They are on PATH from the next Bash command.")
+
+
+def main() -> None:
+    if sys.argv[1:2] == ["hook"]:
+        try:
+            hook()
+        except Exception:
+            pass  # Never let the hook break a Claude Code session.
+    elif sys.argv[1:2] in (["-h"], ["--help"]):
+        print(__doc__)
+    else:
+        command(sys.argv[1:])
+
+
+if __name__ == "__main__":
+    main()
