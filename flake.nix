@@ -331,7 +331,7 @@
         switchScript = builtins.readFile ./scripts/switch;
         switchRuntimeInputs = [
           iets
-          pkgs.nix-output-monitor
+          pkgs.rom
           pkgs.coin
           pkgs.coreutils
         ];

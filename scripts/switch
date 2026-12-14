@@ -35,7 +35,7 @@ build_configuration() {
   if "$plain"; then
     "$build_tool" build --impure --keep-going --log-format raw "$@" > /dev/null
   else
-    "$build_tool" build --impure --keep-going --log-format internal-json "$@" 2>&1 > /dev/null | nom --json
+    "$build_tool" build --impure --keep-going --log-format internal-json "$@" 2>&1 > /dev/null | rom
   fi
 }
 

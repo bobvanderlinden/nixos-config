@@ -176,7 +176,7 @@ in
       bottom
       procs
       dua
-      nix-output-monitor
+      rom
       nh
       systemctl-wait
       adhoc

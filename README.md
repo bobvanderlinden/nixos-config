@@ -22,7 +22,7 @@ To switch to a new system+home configuration I usually run:
 ./scripts/switch system
 ```
 
-Run the script from the repository root. It builds with `iets` if installed, or `nix` otherwise, and uses [`nom`](https://github.com/maralorn/nix-output-monitor) to display progress. Use `./scripts/switch home` to apply only Home Manager. Add `--plain` to either command for raw logs without `nom`. The script asks for elevated privileges and plays a sound only when the NixOS configuration changes.
+Run the script from the repository root. It builds with `iets` if installed, or `nix` otherwise, and uses [`rom`](https://github.com/manic-systems/rom) to display progress. Use `./scripts/switch home` to apply only Home Manager. Add `--plain` to either command for raw logs without `rom`. The script asks for elevated privileges and plays a sound only when the NixOS configuration changes.
 
 The standalone script uses the tools already on `PATH`. The flake apps `.#switch` and `.#switch-home` also run this script and provide its dependencies.
 
