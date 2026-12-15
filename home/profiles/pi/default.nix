@@ -23,6 +23,50 @@ let
       openai = {
         baseUrl = "https://${openAiHost}/v1";
         apiKey = "!${pkgs.libsecret}/bin/secret-tool lookup application pi host ${openAiHost} service openai";
+        models = [
+          {
+            id = "gpt-6.3-astra";
+            name = "GPT-6.3 Astra";
+            api = "openai-responses";
+            reasoning = true;
+            input = [
+              "text"
+              "image"
+            ];
+            thinkingLevelMap = {
+              off = null;
+              minimal = null;
+              xhigh = "xhigh";
+              max = "max";
+            };
+            contextWindow = 272000;
+            maxTokens = 128000;
+            cost = {
+              input = 8;
+              output = 40;
+              cacheRead = 0.4;
+              cacheWrite = 10;
+              tiers = [
+                {
+                  inputTokensAbove = 272000;
+                  input = 16;
+                  output = 60;
+                  cacheRead = 0.8;
+                  cacheWrite = 20;
+                }
+              ];
+            };
+            compat = {
+              supportsStrictMode = true;
+              supportsOpenAIGrammarTools = true;
+              supportsAdditionalTools = true;
+              supportsToolSearch = true;
+              supportsMidConvoSystemMessages = true;
+              supportsExplicitPromptCacheMode = true;
+              supportsMidConvoEffort = true;
+            };
+          }
+        ];
       };
       basalt = {
         baseUrl = "http://127.0.0.1:8080/v1";
