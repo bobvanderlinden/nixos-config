@@ -178,7 +178,7 @@ in
       tuiMode = "regular";
       outputPad = 0;
       defaultProvider = "openai";
-      defaultModel = "gpt-6.2-sol";
+      defaultModel = "gpt-6.3-astra";
       defaultThinkingLevel = "medium";
       defaultTools = [ "+codemode" ];
       # The system prompt and tool schemas alone take 8-13k tokens. Keep
