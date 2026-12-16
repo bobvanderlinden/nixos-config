@@ -173,7 +173,7 @@
     # Networking tools
     inetutils # hostname ping ifconfig...
     dnsutils # dig nslookup...
-    bridge-utils # brctl
+    iproute2 # ip, bridge
     iw
     wirelesstools # iwconfig
 
