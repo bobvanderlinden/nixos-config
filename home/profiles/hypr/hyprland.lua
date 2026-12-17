@@ -173,8 +173,19 @@ bind_mod("Delete", run("loginctl lock-session"))
 bind_mod("Print", run("unisic --region"))
 bind_mod("SHIFT + Print", run("unisic --hotkey record-video"))
 bind_mod("CTRL + Print", run("unisic --hotkey ocr-region"))
-bind_mod("V", run("voxtype record start"))
-bind_mod("V", run("voxtype record stop"), { release = true })
+local dictation_active = false
+bind_mod("V", function()
+  if dictation_active then
+    dictation_active = false
+    hl.dispatch(run("voxtype record stop"))
+    return
+  end
+
+  dictation_active = true
+  hl.dispatch(run("voxtype record start"))
+  -- Call this same function on V release even if Super was released first.
+  return { request_release = true }
+end)
 bind_mod("CTRL + V", run([[sh -lc 'selection=$(cliphist list | rofi -dmenu -p clipboard); [ -n "$selection" ] && printf %s "$selection" | cliphist decode | wl-copy']]))
 bind_mod("C", hl.dsp.window.close())
 
