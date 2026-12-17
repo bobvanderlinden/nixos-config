@@ -36,6 +36,7 @@ let
           }
         ]
       }' | curl \
+        --max-time 5 \
         --fail \
         --silent \
         --show-error \
@@ -100,8 +101,8 @@ in
         fallback_to_clipboard = true;
         post_process = {
           command = "${voxtypeCleanup}/bin/voxtype-cleanup";
-          # The first request after Basalt stops has to wait for the model to load.
-          timeout_ms = 120000;
+          # Use the original text if Basalt is still loading.
+          timeout_ms = 5000;
         };
         notification = {
           on_recording_start = false;
