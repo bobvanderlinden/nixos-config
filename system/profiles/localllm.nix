@@ -34,7 +34,9 @@ let
         mv -- "$partial" "$model"
       fi
 
+      # Use two fixed caches to avoid elastic KV errors and bound GPU memory use.
       exec basalt serve "$model" \
+        --no-kv-pool --max-running 2 \
         --alias qwen4-35b-a3b \
         --host 127.0.0.1 --port ${backendPort} \
         --kv int8 --max-context 32768 --fit-max-tokens --reasoning-effort none
