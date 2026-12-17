@@ -56,6 +56,12 @@
     hostNames = [ "192.168.1.17" ];
     publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP9wBLSQkLn5qwTss9AQaVDC9oDUqhDwrnEXJnPImFXt";
   };
+  # Fail fast when forge is powered off instead of stalling builds on the
+  # default TCP connect timeout.
+  programs.ssh.extraConfig = ''
+    Host 192.168.1.17
+      ConnectTimeout 2
+  '';
 
   hardware.enableAllFirmware = true;
   hardware.enableRedistributableFirmware = true;
