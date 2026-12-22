@@ -542,7 +542,8 @@
         "scrolloverview": "scrolloverview",
         "sops-nix": "sops-nix",
         "unisic": "unisic",
-        "uv2nix": "uv2nix"
+        "uv2nix": "uv2nix",
+        "vinput": "vinput"
       }
     },
     "rust-overlay": {
@@ -580,6 +581,27 @@
         "owner": "yayuuu",
         "repo": "hyprland-scroll-overview",
         "rev": "7af2497494be22661c093d3307f49fdf05874834",
+        "type": "github"
+      }
+    },
+    "sherpa-onnx": {
+      "inputs": {
+        "nixpkgs": [
+          "vinput",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795533853,
+        "narHash": "sha256-fT5AedBBP3qo8UxZvEpWZWLGOz7BLDhfN4k6fnQpYj8=",
+        "owner": "vinput-universe",
+        "repo": "sherpa-onnx-flake",
+        "rev": "65b31cdeff5310909f9f25125dbad8afd5bb318b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "vinput-universe",
+        "repo": "sherpa-onnx-flake",
         "type": "github"
       }
     },
@@ -691,6 +713,28 @@
       "original": {
         "owner": "pyproject-nix",
         "repo": "uv2nix",
+        "type": "github"
+      }
+    },
+    "vinput": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "sherpa-onnx": "sherpa-onnx"
+      },
+      "locked": {
+        "lastModified": 1797202761,
+        "narHash": "sha256-GJ9M7hVcvXII43OcElI8O/XlCSXWCJSHR8qCb573EOI=",
+        "owner": "vinput-universe",
+        "repo": "vinput",
+        "rev": "72865a6daedecf8f9151669d7696fb22ff97eaae",
+        "type": "github"
+      },
+      "original": {
+        "owner": "vinput-universe",
+        "ref": "v3.0.1",
+        "repo": "vinput",
         "type": "github"
       }
     }

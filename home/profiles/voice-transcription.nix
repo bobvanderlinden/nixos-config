@@ -1,169 +1,131 @@
 {
   config,
   lib,
-  osConfig,
   pkgs,
   ...
 }:
 let
-  whisperModel = pkgs.fetchurl {
-    name = "ggml-large-v3-turbo-q8_0.bin";
-    url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-large-v3-turbo-q8_0.bin";
-    hash = "sha256-MX62nBFnPJ3h4fDUWbJTmZgE7HGsTCPBfs9fviTiWaE=";
+  vinput = pkgs.fcitx5-vinput;
+  defaults = builtins.fromJSON (builtins.readFile "${vinput.src}/data/default-config.json");
+  models = {
+    qwen3 = {
+      archive = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25";
+      sha256 = "393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96";
+      family = "qwen3_asr";
+      files.qwen3_asr = {
+        conv_frontend = "conv_frontend.onnx";
+        encoder = "encoder.int8.onnx";
+        decoder = "decoder.int8.onnx";
+        tokenizer = "tokenizer";
+      };
+    };
+    parakeet = {
+      archive = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
+      sha256 = "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1";
+      family = "nemo_transducer";
+      preview = {
+        enabled = true;
+        interval_ms = 500;
+        window_secs = 10;
+      };
+      files = {
+        tokens = "tokens.txt";
+        nemo_transducer = {
+          encoder = "encoder.int8.onnx";
+          decoder = "decoder.int8.onnx";
+          joiner = "joiner.int8.onnx";
+        };
+      };
+    };
   };
-  userId = osConfig.users.users.${config.home.username}.uid;
-  dictationFile = "/run/user/${toString userId}/voxtype/dictation.txt";
-  toml = pkgs.formats.toml { };
-  voxtypeCleanup = pkgs.writeShellApplication {
-    name = "voxtype-cleanup";
-    runtimeInputs = [
-      pkgs.curl
-      pkgs.jq
-    ];
-    text = ''
-      transcription="$(cat)"
-      jq --null-input --arg transcription "$transcription" '{
-        model: "qwen4-35b-a3b",
-        stream: false,
-        temperature: 0.2,
-        max_tokens: 256,
-        reasoning_effort: "none",
-        messages: [
-          {
-            role: "system",
-            content: "You clean dictated text. Correct grammar, punctuation, and obvious transcription errors. Preserve the language, wording, meaning, and tone. Never add information. Output only the corrected text. Use this exact capitalization for recognized terminology when it fits the context: FHIR, HAPI FHIR, HL7, Voxtype, Nix, NixOS, LLM, OpenAPI, PostgreSQL, Hyprland, Nixpkgs, Home Manager."
-          },
-          {
-            role: "user",
-            content: $transcription
+  installModel =
+    name: model:
+    let
+      archive = pkgs.fetchurl {
+        url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/${model.archive}.tar.bz2";
+        inherit (model) sha256;
+      };
+      manifest = pkgs.writeText "vinput-model.json" (
+        builtins.toJSON {
+          inherit (model) family;
+          backend = "sherpa-offline";
+          runtime = "offline";
+          language = "multilingual";
+          recognizer = {
+            decoding_method = "greedy_search";
           }
-        ]
-      }' | curl \
-        --max-time 5 \
-        --fail \
-        --silent \
-        --show-error \
-        --header 'Content-Type: application/json' \
-        --data-binary @- \
-        http://127.0.0.1:8080/v1/chat/completions | jq --exit-status --raw-output '.choices[0].message.content'
-    '';
-  };
+          // lib.optionalAttrs (model ? preview) {
+            simulated_streaming = model.preview;
+          };
+          model = model.files // {
+            provider = "cpu";
+            num_threads = 4;
+          };
+        }
+      );
+    in
+    lib.nameValuePair "vinput/models/sherpa-onnx/${name}" {
+      # Keep model files together: Vinput rejects paths outside the model directory.
+      source = pkgs.runCommand "vinput-${name}" { } ''
+        mkdir -p "$out"
+        tar -xjf ${archive} --strip-components=1 -C "$out"
+        cp ${manifest} "$out/vinput-model.json"
+      '';
+    };
 in
 {
-  # Set to false to restore local Whisper with Dutch + English support.
-  services.phonon.enable = true;
-
   i18n.inputMethod = {
     enable = true;
     type = "fcitx5";
     fcitx5 = {
       waylandFrontend = true;
-      addons = [ pkgs.fcitx5-dictation ];
+      addons = [ vinput ];
     };
   };
 
-  home.packages = [ pkgs.voxtype-cuda ];
+  # Hyprland handles push-to-talk. Leave right Alt, Ctrl and Shift alone.
+  xdg.configFile."fcitx5/conf/vinput.conf".text = ''
+    InlinePreview=True
+    TriggerKey=
+    CommandKeys=
+    MenuKey=
+  '';
 
-  xdg.configFile."voxtype/config.toml" = {
-    source = toml.generate "voxtype-config.toml" {
-      state_file = "auto";
-
-      hotkey.enabled = false;
-
-      audio = {
-        device = "default";
-        sample_rate = 16000;
-        max_duration_secs = 60;
-        feedback = {
-          enabled = true;
-          theme = "subtle";
-          volume = 0.7;
-        };
+  xdg.dataFile = lib.mapAttrs' installModel models;
+  xdg.configFile."vinput/defaults.json" = {
+    source = (pkgs.formats.json { }).generate "vinput-config.json" {
+      version = defaults.version;
+      asr = {
+        active_provider = "parakeet";
+        vad.enabled = false;
+        providers = lib.mapAttrsToList (name: model: {
+          id = name;
+          type = "local";
+          model = "model.sherpa-onnx.${name}";
+          timeout_ms = 60000;
+        }) models;
       };
-
-      whisper =
-        if config.services.phonon.enable then
-          {
-            mode = "remote";
-            remote_endpoint = "http://127.0.0.1:${toString config.services.phonon.port}";
-            remote_model = "phonon-2";
-            remote_timeout_secs = 120;
-            language = "auto";
-            translate = false;
-            # Phonon interprets prompt as a vocabulary list, not instructions.
-            initial_prompt = "FHIR, HAPI FHIR, HL7, Voxtype, Nix, NixOS, LLM, OpenAPI, PostgreSQL, Hyprland, Nixpkgs, Home Manager";
-          }
-        else
-          {
-            mode = "local";
-            model = toString whisperModel;
-            # Restrict automatic language detection to the languages used for dictation.
-            # This preserves Dutch and English instead of translating either language.
-            language = [
-              "nl"
-              "en"
-            ];
-            initial_prompt = "Terminology: FHIR, HAPI FHIR, HL7, Voxtype, Nix, NixOS, LLM, OpenAPI, PostgreSQL, Hyprland, Nixpkgs, Home Manager.";
-            translate = false;
-            on_demand_loading = false;
-          };
-
-      output = {
-        # dictate-insert removes the file and handles clipboard fallback.
-        mode = "file";
-        file_path = dictationFile;
-        file_mode = "overwrite";
-        post_output_command = "${lib.getExe pkgs.fcitx5-dictation} --file ${dictationFile}";
-        post_process = {
-          command = "${voxtypeCleanup}/bin/voxtype-cleanup";
-          # Use the original text if Basalt is still loading.
-          timeout_ms = 5000;
-        };
-        notification = {
-          on_recording_start = false;
-          on_recording_stop = false;
-          on_transcription = false;
-        };
-      };
-
-      text = {
-        spoken_punctuation = true;
-        replacements = {
-          "vox type" = "Voxtype";
-          "fox type" = "Voxtype";
-          "nix os" = "NixOS";
-          "hapi fhir" = "HAPI FHIR";
-          "f h i r" = "FHIR";
-          "l l m" = "LLM";
-        };
-      };
-      osd = {
-        enabled = true;
-        frontend = "quickshell";
-      };
+      scenes = defaults.scenes;
     };
-
-    # Voxtype reads its configuration only at startup.
-    onChange = "${lib.getExe' pkgs.systemd "systemctl"} --user try-restart voxtype.service";
+    # Vinput rewrites config.json when switching providers from the CLI.
+    onChange = ''
+      ${pkgs.coreutils}/bin/install -m600 ${config.xdg.configHome}/vinput/{defaults,config}.json
+      ${lib.getExe' pkgs.systemd "systemctl"} --user try-restart vinput-daemon.service
+    '';
   };
 
-  systemd.user.services.voxtype = {
+  systemd.user.services.vinput-daemon = {
     Unit = {
-      Description = "Voxtype desktop dictation service";
+      Description = "Vinput voice dictation";
       PartOf = [ "graphical-session.target" ];
       After = [ "graphical-session.target" ];
-      ConditionEnvironment = "WAYLAND_DISPLAY";
     };
-
     Service = {
-      Environment = [
-        "VOXTYPE_OSD_QML_PATH=${pkgs.voxtype-quickshell}/share/voxtype/quickshell"
-      ];
-      ExecStart = lib.getExe pkgs.voxtype-cuda;
+      Type = "dbus";
+      BusName = "org.vinput.Daemon";
+      ExecStart = lib.getExe' vinput "vinput-daemon";
       Restart = "on-failure";
-      Slice = "session.slice";
     };
-
     Install.WantedBy = [ "graphical-session.target" ];
   };
 }

@@ -2,6 +2,10 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     # nixpkgs.url = "https://flakehub.com/f/DeterminateSystems/nixpkgs-weekly/0.1";
+    vinput = {
+      url = "github:vinput-universe/vinput/v3.0.1";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     home-manager = {
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -184,6 +188,24 @@
             inherit (prev) hyprlock;
           };
           pi = final.pi-bolt;
+          fcitx5-vinput =
+            inputs.vinput.packages.${final.stdenv.hostPlatform.system}.fcitx5-vinput.overrideAttrs
+              (old: {
+                patches = (old.patches or [ ]) ++ [
+                  # Offline previews: https://github.com/vinput-universe/vinput/pull/861
+                  (final.fetchurl {
+                    name = "vinput-offline-preview.patch";
+                    url = "https://github.com/bobvanderlinden/vinput/compare/c4ed2f8b5cfb0546a55e8a6bfb5726fcd120b3aa...5cd2c30f375d5afad7fbd51627b4331e5b1b5e23.diff";
+                    hash = "sha256-G46tHFSSNyBb5p1arIqFCC9WokeKV9yzKgb05SUScPs=";
+                  })
+                  # Inline dictation: https://github.com/vinput-universe/vinput/pull/863
+                  (final.fetchurl {
+                    name = "vinput-inline-preview.patch";
+                    url = "https://github.com/bobvanderlinden/vinput/compare/2c27b3a05255dec119fcb3d05a6735c5d408548b...ba54b6d732320104a2949ece784d4fe5d055d27a.diff";
+                    hash = "sha256-pXMKcV1GewvcQmhfTBgN+5vcEVztK5FuFyiozAr1IuQ=";
+                  })
+                ];
+              });
           unisic = inputs.unisic.packages.${final.stdenv.hostPlatform.system}.unisic;
           scrolloverview = final.callPackage ./packages/scrolloverview/package.nix {
             src = inputs.scrolloverview;

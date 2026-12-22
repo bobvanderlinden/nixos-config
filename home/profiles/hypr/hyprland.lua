@@ -177,12 +177,12 @@ local dictation_active = false
 bind_mod("V", function()
   if dictation_active then
     dictation_active = false
-    hl.dispatch(run("voxtype record stop"))
+    hl.dispatch(run("vinput recording stop --scene __raw__"))
     return
   end
 
   dictation_active = true
-  hl.dispatch(run("voxtype record start"))
+  hl.dispatch(run("vinput recording start"))
   -- Call this same function on V release even if Super was released first.
   return { request_release = true }
 end)
