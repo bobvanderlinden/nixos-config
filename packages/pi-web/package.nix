@@ -8,11 +8,11 @@
 }:
 stdenvNoCC.mkDerivation rec {
   pname = "pi-web";
-  version = "0.0.1-beta.38";
+  version = "0.0.1-beta.40";
 
   src = fetchurl {
     url = "https://github.com/ygncode/pi-web/releases/download/v${version}/pi-web-linux-amd64";
-    hash = "sha256-ZuP63b66bJqFmgRgR4JUN734tB2AJpXc72FF3R4Fhhg=";
+    hash = "sha256-Tcb0QHDmhiSO5s0qv27i7eq1hx/ndynCtqby09wT09o=";
   };
 
   dontUnpack = true;
