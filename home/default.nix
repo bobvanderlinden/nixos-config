@@ -91,6 +91,10 @@ let
       --window-class chromium-browser \
       --window-title-suffix=" - Chromium" \
       --new-window-argument="--new-window" \
+      --passthrough-argument=--headless \
+      --passthrough-argument=--remote-debugging-port \
+      --passthrough-argument=--remote-debugging-pipe \
+      --passthrough-argument=--user-data-dir \
       -- \
       ${lib.getExe config.programs.chromium.package} \
       "$@"

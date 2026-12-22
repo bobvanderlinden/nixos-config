@@ -29,7 +29,10 @@ def client(address, client_workspace, focus_history=0):
 
 
 class HyprOpenTests(unittest.TestCase):
-    def run_wrapper(self, active_workspace, snapshots, monitors=None, arguments=None):
+    def run_wrapper(
+        self, active_workspace, snapshots, monitors=None, arguments=None,
+        wrapper_arguments=None,
+    ):
         client_snapshots = iter(snapshots)
 
         def command_output(command, **options):
@@ -50,7 +53,8 @@ class HyprOpenTests(unittest.TestCase):
         with (
             patch("sys.argv", [
                 str(SCRIPT), "--window-class", "chromium-browser",
-                "--new-window-argument=--new-window", "--", "browser",
+                "--new-window-argument=--new-window", *(wrapper_arguments or []),
+                "--", "browser",
                 *(arguments or []),
             ]),
             patch("subprocess.Popen", side_effect=command_output) as spawn,
@@ -127,6 +131,42 @@ class HyprOpenTests(unittest.TestCase):
         )
         dispatch.assert_not_called()
         execute.assert_called_once_with("browser", ["browser", "--new-window"])
+
+    def test_passthrough_argument_skips_hyprland(self):
+        passthrough = [
+            "--passthrough-argument=--headless",
+            "--passthrough-argument=--remote-debugging-port",
+            "--passthrough-argument=--remote-debugging-pipe",
+            "--passthrough-argument=--user-data-dir",
+        ]
+        cases = [
+            ["--headless=new", "about:blank"],
+            ["--headless", "about:blank"],
+            ["--remote-debugging-port=0", "about:blank"],
+            ["--remote-debugging-pipe", "about:blank"],
+            ["--user-data-dir=/tmp/profile", "https://example.com"],
+        ]
+        for arguments in cases:
+            with self.subTest(arguments=arguments):
+                spawn, dispatch, execute = self.run_wrapper(
+                    workspace("2", numbered_id=2), [],
+                    arguments=arguments, wrapper_arguments=passthrough,
+                )
+                spawn.assert_not_called()
+                dispatch.assert_not_called()
+                execute.assert_called_once_with("browser", ["browser", *arguments])
+
+    def test_passthrough_argument_requires_exact_flag(self):
+        target = workspace("2", numbered_id=2)
+        _, dispatch, execute = self.run_wrapper(
+            target, [[client("0x1", target)]],
+            arguments=["--headless-ish", "about:blank"],
+            wrapper_arguments=["--passthrough-argument=--headless"],
+        )
+        self.assertIn("address:0x1", dispatch.call_args.args[0][2])
+        execute.assert_called_once_with(
+            "browser", ["browser", "--headless-ish", "about:blank"],
+        )
 
 
 if __name__ == "__main__":

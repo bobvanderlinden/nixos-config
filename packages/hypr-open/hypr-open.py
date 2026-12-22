@@ -27,6 +27,17 @@ parser.add_argument(
     help="Window title suffix to use as a fallback match",
 )
 parser.add_argument(
+    "--passthrough-argument",
+    action="append",
+    default=[],
+    type=str,
+    help=(
+        "Run the command directly, without focusing or opening windows, "
+        "when this argument is passed. Matches the argument itself and "
+        "its --flag=value form. Can be repeated."
+    ),
+)
+parser.add_argument(
     "command",
     nargs="*",
     type=str,
@@ -108,6 +119,24 @@ def matches_client(client):
     return client.get("title", "").endswith(args.window_title_suffix)
 
 
+def is_passthrough_argument(arg):
+    return any(
+        arg == flag or arg.startswith(f"{flag}=")
+        for flag in args.passthrough_argument
+    )
+
+
+command_program = args.command[0]
+command_args = args.command[1:]
+
+# Headless and automated launches (e.g. Puppeteer, Playwright) never use the
+# windows we would focus. Run them before querying Hyprland at all.
+if any(is_passthrough_argument(arg) for arg in command_args):
+    execvp(
+        command_program,
+        [command_program, *command_args],
+    )
+
 target_workspace = current_workspace()
 
 # Hyprland 0.57 exposes IDs only for numbered workspaces.
@@ -125,9 +154,6 @@ matching_clients = sorted(
     ),
     key=lambda client: client["focusHistoryID"],
 )
-
-command_program = args.command[0]
-command_args = args.command[1:]
 
 
 def wait_for_new_client(before_addresses):
