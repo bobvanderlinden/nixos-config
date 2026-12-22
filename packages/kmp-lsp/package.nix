@@ -6,16 +6,16 @@
 }:
 rustPlatform.buildRustPackage rec {
   pname = "kmp-lsp";
-  version = "0.27.0";
+  version = "0.28.2";
 
   src = fetchFromGitHub {
     owner = "Hessesian";
     repo = pname;
     tag = "v${version}";
-    hash = "sha256-6F9g0bgsFooHzE9r1byBox13OW09MKfPOGhpCo4G0lk=";
+    hash = "sha256-9pUDwfZ8QrwhVtxCnH2sm+KaQB1dhQRALVFMVGGV+uQ=";
   };
 
-  cargoHash = "sha256-GGkb8KWc2ZicSOKMErS+a97PT983weioDyE79HRxa4I=";
+  cargoHash = "sha256-6GNgH3DpYHhWlMlsAg014j2zFx2v/YifXo612eF84Oo=";
 
   # Build the Cargo.lock versions of native libraries, including prefixed jemalloc.
   dontCargoUseSystemLibs = true;
