@@ -64,3 +64,4 @@ Write text in layman-readable English in the spirit of Simplified Technical Engl
 - Prefer writing for readers without conversation context. Explain behavior, constraints, and necessary actions, not the history of our decisions.
 - Match content to its destination and audience. Add explanations to shared project files only when they help readers use or maintain the project.
 - Prefer to keep task-specific findings and rationale unpublished unless readers need them.
+- Keep one-time setup and rollout instructions in PR descriptions, not project documentation.
