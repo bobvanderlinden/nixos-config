@@ -9,15 +9,25 @@ description: Update the flake inputs and the packages in packages/, build and ap
 2. Commit all existing changes before touching the flake. Read the `git-commit` skill and follow it.
 3. Run `nix flake update`.
 4. Run `nix run .#update-packages` to update the packages in `packages/` that have an update script. If some packages fail to update, keep the successful updates and mention the failures in the report.
-5. Build the NixOS and Home Manager configurations for this host with the `nix_build` tool:
+5. Build the NixOS and Home Manager configurations for this host without activating anything.
+
+   If the `nix_build` tool is available, start the build with:
 
    ```json
    { "action": "start-build" }
    ```
 
-   The tool builds in the background without activating anything and sends a message when the build warns, fails, or completes. Do not poll it.
+   The tool builds in the background and sends a message when the build warns, fails, or completes. Do not poll it.
 
-6. If the build fails, read the `build-errors` skill and follow it. Keep the broad build running while you investigate, validate each fix with a targeted `nix_build` build, then start a new broad build.
+   Otherwise, build both configurations from the repository root:
+
+   ```sh
+   IMPURITY_PATH="$PWD" nix build --impure --keep-going --no-link \
+     ".#nixosConfigurations.\"$(hostname)\".config.system.build.toplevel" \
+     ".#nixosConfigurations.\"$(hostname)\".config.home-manager.users.\"$USER\".home.activationPackage"
+   ```
+
+6. If the build fails, read the `build-errors` skill and follow it. Validate each fix with a targeted build of the failing attribute, then rebuild both configurations. With `nix_build`, keep the broad build running while you investigate.
 7. After the build succeeds, run `./scripts/switch system --plain` to apply both NixOS and Home Manager.
 8. When the switch succeeds, commit the updates separately:
    - `flake.lock` in a commit named `flake: update inputs`.
