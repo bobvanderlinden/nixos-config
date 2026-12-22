@@ -8,6 +8,21 @@ a small daemon that holds the statebus connection for that session. Later hooks
 send their events to the daemon over a per-session control socket. The daemon
 exits, removing the key, on SessionEnd or when the Claude process exits.
 
+While the session is working, or waiting on subagents or background tasks, the
+daemon also holds a
+systemd sleep inhibitor, like Pi's and OpenCode's systemd-inhibit plugins, so
+the system does not suspend or hibernate mid-task. Only sleep is inhibited, not
+idle, so the screen can still blank and lock. The lock is released while Claude
+waits for the user (idle, a permission prompt or a question), unless a Bash
+command is still running. Stop reports the background tasks still running, and
+a finished task starts a new turn whose Stop reports the rest. No hook fires
+when a task ends while Claude is idle, though, and shell commands Claude moves
+to the background on a timeout are not listed, so the daemon also looks for
+Bash commands among the Claude process's children every few seconds. The lock
+is held by a
+`systemd-inhibit ... cat` child whose stdin is a pipe: closing the pipe, or the
+daemon dying for any reason, makes cat exit and releases the lock.
+
 Usage:
   session-status.py hook                      (reads hook JSON on stdin)
   session-status.py daemon SESSION_ID PID
@@ -28,6 +43,10 @@ RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()
 STATEBUS_SOCKET = RUNTIME_DIR / "statebus-pub.sock"
 CONTROL_DIR = RUNTIME_DIR / "claude-session-status"
 RECONNECT_DELAY = 2
+INHIBIT_STATUSES = {"working", "waiting"}
+INHIBIT_POLL_INTERVAL = 5
+# Claude Code starts every Bash tool command as `bash -c source <shell snapshot> ...`.
+SHELL_SNAPSHOT_MARKER = b"/.claude/shell-snapshots/"
 TITLE_LENGTH = 80
 SHELLS = {"sh", "bash", "dash", "zsh", "fish", "nu", "env", "timeout"}
 FORWARDED_FIELDS = (
@@ -39,6 +58,7 @@ FORWARDED_FIELDS = (
     "notification_type",
     "agent_id",
     "source",
+    "background_tasks",
 )
 
 
@@ -165,8 +185,10 @@ class Daemon:
         self.turn_active = False
         self.pending = None  # "permission", "question" or "error"
         self.subagents: set[str] = set()
+        self.background_tasks: set[str] = set()
         self.writer: asyncio.StreamWriter | None = None
         self.published: dict | None = None
+        self.inhibitor: subprocess.Popen | None = None
         self.stop = asyncio.Event()
 
     # Status --------------------------------------------------------------------
@@ -176,7 +198,7 @@ class Daemon:
             return self.pending
         if self.turn_active:
             return "working"
-        if self.subagents:
+        if self.subagents or self.background_tasks:
             return "waiting"
         return "idle"
 
@@ -188,6 +210,13 @@ class Daemon:
         if isinstance(cwd, str) and cwd and cwd != self.cwd:
             self.cwd = cwd
             self.repository = repository_for_directory(cwd)
+        tasks = message.get("background_tasks")
+        if isinstance(tasks, list):
+            self.background_tasks = {
+                str(task.get("id"))
+                for task in tasks
+                if isinstance(task, dict) and task.get("status", "running") == "running"
+            }
         transcript = message.get("transcript_path")
         if isinstance(transcript, str) and transcript != self.transcript:
             self.transcript = transcript
@@ -199,6 +228,7 @@ class Daemon:
             self.turn_active = False
             self.pending = None
             self.subagents.clear()
+            self.background_tasks.clear()
         elif name == "UserPromptSubmit":
             self.turn_active = True
             self.pending = None
@@ -235,6 +265,7 @@ class Daemon:
             return
 
         self.read_titles()
+        self.update_inhibitor()
         self.publish()
 
     def read_titles(self) -> None:
@@ -262,6 +293,78 @@ class Daemon:
                 self.custom_title = entry["customTitle"]
             elif entry.get("type") == "ai-title" and entry.get("aiTitle"):
                 self.ai_title = entry["aiTitle"]
+
+    # Sleep inhibitor ------------------------------------------------------------
+
+    def child_pids(self) -> list[int]:
+        try:
+            children = Path(f"/proc/{self.pid}/task/{self.pid}/children").read_text()
+            return [int(pid) for pid in children.split()]
+        except (OSError, ValueError):
+            pass
+        pids = []
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit():
+                try:
+                    if parent_pid(int(entry.name)) == self.pid:
+                        pids.append(int(entry.name))
+                except (OSError, ValueError):
+                    continue
+        return pids
+
+    def shell_running(self) -> bool:
+        """Whether a Bash tool command, in the foreground or background, is running."""
+        for pid in self.child_pids():
+            try:
+                if SHELL_SNAPSHOT_MARKER in Path(f"/proc/{pid}/cmdline").read_bytes():
+                    return True
+            except OSError:
+                continue
+        return False
+
+    def update_inhibitor(self) -> None:
+        if self.session_status() in INHIBIT_STATUSES or self.shell_running():
+            self.acquire_inhibitor()
+        else:
+            self.release_inhibitor()
+
+    def acquire_inhibitor(self) -> None:
+        if self.inhibitor is not None and self.inhibitor.poll() is None:
+            return
+        try:
+            self.inhibitor = subprocess.Popen(
+                [
+                    "systemd-inhibit",
+                    "--what=sleep",
+                    "--who=claude",
+                    f"--why=Claude Code is working in {self.repository or 'a session'}",
+                    "--mode=block",
+                    "cat",
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            self.inhibitor = None
+
+    def release_inhibitor(self) -> None:
+        inhibitor, self.inhibitor = self.inhibitor, None
+        if inhibitor is None:
+            return
+        # EOF makes cat exit, after which systemd-inhibit releases the lock.
+        if inhibitor.stdin:
+            inhibitor.stdin.close()
+        try:
+            inhibitor.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            inhibitor.kill()
+            inhibitor.wait()
+
+    async def poll_inhibitor(self) -> None:
+        while True:
+            await asyncio.sleep(INHIBIT_POLL_INTERVAL)
+            self.update_inhibitor()
 
     # statebus -----------------------------------------------------------------
 
@@ -350,6 +453,7 @@ class Daemon:
             self.stop.set()
 
         statebus = asyncio.create_task(self.statebus())
+        poll_inhibitor = asyncio.create_task(self.poll_inhibitor())
         try:
             await self.stop.wait()
         finally:
@@ -362,6 +466,8 @@ class Daemon:
                 except (OSError, asyncio.TimeoutError):
                     pass
             statebus.cancel()
+            poll_inhibitor.cancel()
+            self.release_inhibitor()
             lock.close()
 
 
