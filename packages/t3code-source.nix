@@ -26,7 +26,7 @@ let
         # zstd-sys links the system zstd since 12.26.0.
         buildInputs = previousAttrs.buildInputs ++ [ zstd ];
       });
-  version = "0.1.17";
+  version = "0.1.18";
   unwrapped = (t3code.unwrapped.override { pnpm_12 = pnpm; }).overrideAttrs (
     finalAttrs: previousAttrs: {
       inherit version;
@@ -34,7 +34,7 @@ let
         owner = "pingdotgg";
         repo = "t3code";
         tag = "v${version}";
-        hash = "sha256-S9Rq49GulW3bryT66IfT1wvAtw5zswnT8JvfPwgxazM=";
+        hash = "sha256-XZCFcfX3hXEYxmWjqo+18tLf/pGuvkUye1K8WXK9L04=";
       };
       pnpmDeps = fetchPnpmDeps {
         inherit pnpm;
@@ -45,21 +45,8 @@ let
           pnpmWorkspaces
           ;
         fetcherVersion = 4;
-        hash = "sha256-vZbEW313ZUKb8uDD+ThHd+w6zbgOYxXB7JPHgMj3Vqk=";
+        hash = "sha256-/oqwhr8w63TnI9BLjlqciOVS65rctqYEwFdzt4gqI84=";
       };
-      # Upstream defaults the dev server host to 127.0.0.1 since 0.1.17, so the
-      # nixpkgs substitution that does the same no longer matches.
-      postPatch =
-        builtins.replaceStrings
-          [
-            ''
-              substituteInPlace apps/web/vite.config.ts \
-                --replace-fail 'const host = explicitHost || "localhost";' \
-                               'const host = explicitHost || "127.0.0.1";'
-            ''
-          ]
-          [ "" ]
-          previousAttrs.postPatch;
       # Replaces the nixpkgs update script, which targets the nixpkgs attribute.
       # Upstream publishes nightly prereleases often, so the GitHub releases API
       # is needed to find the latest stable release.
