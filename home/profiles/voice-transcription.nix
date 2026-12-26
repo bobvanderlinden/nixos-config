@@ -21,7 +21,7 @@ let
     };
     parakeet = {
       archive = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
-      sha256 = "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1";
+      sha256 = "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d";
       family = "nemo_transducer";
       preview = {
         enabled = true;
