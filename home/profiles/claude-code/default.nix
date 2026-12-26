@@ -17,6 +17,7 @@ in
     mutableSettings = true;
     settings = {
       theme = "auto";
+      model = "claude-opus-5-6";
       # Experimental: Claude writes JavaScript that makes several tool calls in one step.
       # Only read from user settings, not project settings.
       # https://code.claude.com/docs/en/code-mode
