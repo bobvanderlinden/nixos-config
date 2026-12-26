@@ -82,7 +82,26 @@
         pkgs.applyPatches {
           name = "nixpkgs-patched";
           src = inputs.nixpkgs;
-          patches = [ ];
+          patches = [
+            # Fixes gnustep-base 1.29.0 failing with "does not implement the -fconstant-string-class option" under Clang 23 (NixOS/nixpkgs#607236).
+            # Source: https://github.com/NixOS/nixpkgs/commit/58bb696fd723fa59d82e6522e8532e5b887a17a7.patch
+            (pkgs.fetchpatch {
+              url = "https://github.com/NixOS/nixpkgs/commit/58bb696fd723fa59d82e6522e8532e5b887a17a7.patch";
+              hash = "sha256-big/0NT8UwQ7xF8/YMYfNuljwq5auvk0Jf20j+nCmqU=";
+            })
+            # Fixes python3Packages.hid-parser (needed by solaar) failing with "Unmet dependencies: flit_core<4,>=3.2" (NixOS/nixpkgs#607160).
+            # Source: https://github.com/NixOS/nixpkgs/commit/d3af01b570dc4bb7a91703e03f4cd1e924d8efea.patch
+            (pkgs.fetchpatch {
+              url = "https://github.com/NixOS/nixpkgs/commit/d3af01b570dc4bb7a91703e03f4cd1e924d8efea.patch";
+              hash = "sha256-v0U1b8gh8++9RQVzCw9OmFa5YfM6Yo2AMrdOrrBtBEs=";
+            })
+            # Fixes devenv's nix-fetchers 2.35 failing with "GIT_STATUS_OPT_INCLUDE_UNMODIFIED was not declared" against libgit2 2.0 (NixOS/nixpkgs#606791).
+            # Source: https://github.com/NixOS/nixpkgs/commit/f3123ddf2baf4ec99ef57404c75be1a0472aa5e4.patch
+            (pkgs.fetchpatch {
+              url = "https://github.com/NixOS/nixpkgs/commit/f3123ddf2baf4ec99ef57404c75be1a0472aa5e4.patch";
+              hash = "sha256-BBKj9hcZ0vHb5umqFuDeOcW6OF9pIhwL2f8JSAOM5zY=";
+            })
+          ];
         };
 
       username = "bob.vanderlinden";
@@ -251,6 +270,12 @@
               })
             else
               prev.nix-update;
+
+          # q-text-as-data installs its distribution as "q", so the metadata check,
+          # which looks up the pname, fails with "No package metadata was found".
+          q-text-as-data = prev.q-text-as-data.overridePythonAttrs (_previousAttrs: {
+            dontCheckPythonMetadata = true;
+          });
 
           unisic = prev.unisic.overrideAttrs (_previousAttrs: {
             # Portal services and the Hyprland backend are configured by NixOS.
