@@ -83,12 +83,6 @@
           name = "nixpkgs-patched";
           src = inputs.nixpkgs;
           patches = [
-            # Fixes gnustep-base 1.29.0 failing with "does not implement the -fconstant-string-class option" under Clang 23 (NixOS/nixpkgs#607236).
-            # Source: https://github.com/NixOS/nixpkgs/commit/58bb696fd723fa59d82e6522e8532e5b887a17a7.patch
-            (pkgs.fetchpatch {
-              url = "https://github.com/NixOS/nixpkgs/commit/58bb696fd723fa59d82e6522e8532e5b887a17a7.patch";
-              hash = "sha256-big/0NT8UwQ7xF8/YMYfNuljwq5auvk0Jf20j+nCmqU=";
-            })
             # Fixes python3Packages.hid-parser (needed by solaar) failing with "Unmet dependencies: flit_core<4,>=3.2" (NixOS/nixpkgs#607160).
             # Source: https://github.com/NixOS/nixpkgs/commit/d3af01b570dc4bb7a91703e03f4cd1e924d8efea.patch
             (pkgs.fetchpatch {
