@@ -419,7 +419,35 @@
   };
 
   # Determinate Nixd manages garbage collection continuously. Do not enable
-  # Nix's periodic collector alongside it.
+  # Nix's periodic collector alongside it. It never removes old generations
+  # though, and those keep their store paths alive, so expire them here.
+  systemd.services.nix-expire-generations = {
+    description = "Delete NixOS generations older than 30 days";
+    startAt = "weekly";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      for profile in /nix/var/nix/profiles/system /nix/var/nix/profiles/default; do
+        if [ -L "$profile" ]; then
+          ${config.nix.package}/bin/nix-env --profile "$profile" --delete-generations 30d
+        fi
+      done
+    '';
+  };
+  systemd.timers.nix-expire-generations.timerConfig.Persistent = true;
+  systemd.user.services.nix-expire-generations = {
+    description = "Delete Home Manager and user profile generations older than 30 days";
+    startAt = "weekly";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      for name in home-manager profile; do
+        profile="$HOME/.local/state/nix/profiles/$name"
+        if [ -L "$profile" ]; then
+          ${config.nix.package}/bin/nix-env --profile "$profile" --delete-generations 30d
+        fi
+      done
+    '';
+  };
+  systemd.user.timers.nix-expire-generations.timerConfig.Persistent = true;
 
   # Keep online discard disabled (the default) and trim periodically instead.
   # Skipping small extents prevents a GC from issuing excessive discard requests.
