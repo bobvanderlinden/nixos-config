@@ -149,6 +149,7 @@ in
       hypr-exec
       hypr-monitor-place
       worktree
+      worktree-clean
       agent-worktree
       new-agent
       agent
