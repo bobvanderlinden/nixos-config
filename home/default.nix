@@ -343,6 +343,23 @@ in
       };
     };
 
+    # Bitwarden writes this file with the store path of its unwrapped binary. That
+    # pins an old version and skips the wrapper which keeps hibernation available.
+    # A read-only directory stops Bitwarden from replacing the entry.
+    xdg.autostart = {
+      enable = true;
+      readOnly = true;
+      entries =
+        let
+          bitwarden = pkgs.makeDesktopItem {
+            name = "bitwarden";
+            desktopName = "Bitwarden";
+            exec = "${lib.getExe' pkgs.bitwarden-desktop "bitwarden"} --autostart";
+          };
+        in
+        [ "${bitwarden}/share/applications/bitwarden.desktop" ];
+    };
+
     services.hypridle = {
       enable = true;
       settings = {
