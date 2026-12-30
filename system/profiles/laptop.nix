@@ -59,7 +59,12 @@
     HibernateOnACPower = "no";
   };
 
-  services.logind.settings.Login.HandlePowerKey = "suspend";
+  # "sleep" uses suspend-then-hibernate and falls back to suspend when hibernation
+  # is unavailable.
+  services.logind.settings.Login = {
+    HandlePowerKey = "sleep";
+    HandleLidSwitch = "sleep";
+  };
 
   programs.nix-ld.enable = true;
   programs.ydotool = {
