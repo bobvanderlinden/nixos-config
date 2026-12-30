@@ -65,10 +65,6 @@ PanelWindow {
             barWindow: bar
         }
 
-        AgentsWidget {
-            barWindow: bar
-        }
-
         SessionTimeWidget { }
 
         VolumeWidget {
