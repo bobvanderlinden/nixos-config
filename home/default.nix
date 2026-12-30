@@ -360,6 +360,23 @@ in
         [ "${bitwarden}/share/applications/bitwarden.desktop" ];
     };
 
+    # Sleep before UPower's critical action at 5%, which powers off when hibernation
+    # is unavailable. The timeout keeps a blocked request from putting the laptop to
+    # sleep long after it was plugged in.
+    services.batsignal = {
+      enable = true;
+      extraArgs = [
+        "-w"
+        "15"
+        "-c"
+        "10"
+        "-d"
+        "7"
+        "-D"
+        "${lib.getExe' pkgs.coreutils "timeout"} 5m ${lib.getExe' pkgs.systemctl-wait "systemctl-wait"} sleep --interval 10"
+      ];
+    };
+
     services.hypridle = {
       enable = true;
       settings = {
