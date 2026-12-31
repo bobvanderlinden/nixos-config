@@ -536,19 +536,46 @@ in
       enable = true;
       # To prepare for default config deprecation.
       enableDefaultConfig = false;
-      settings = {
-        "github.com" = lib.hm.dag.entryBefore [ "*" ] {
-          User = "git";
-          IdentityFile = "~/.ssh/github_ed25519";
-          IdentitiesOnly = true;
-          KexAlgorithms = "mlkem768x25519-sha256,sntrup761x25519-sha512";
+      settings =
+        let
+          # The private key lives in Bitwarden, which serves it through its SSH agent.
+          personalSshPublicKey = pkgs.writeText "personal.pub" ''
+            ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDEW8nd/n9zXuw9gHYeISUWgz5ou2Bjogtm27b5AunXSeUtgfJSDMRvxx+BhjI0zVorXY6E2VNKvcLodPFq6vjGUY/s91ICojrOwgLirwLqiEno0tpa2t1XyApDvf8Ul2ItUOeGA/+4L4NgY0QGrCurKukzWCUsvVmWnWJTOEy2Za436BPjyOnZIjhpJ76JwhjsRoM5yQipGpErnr1zq31u+eX94IdN0DcJsVsAz9vpoydwBf1X2OLrKcDn6wzRBSsZDgUmJXpuekizzN0Qso0qPzICVkZSRtYax5ifFymGR8QqH+JsYtJjT5Wsr5QUxs/D8ULWs7OvbKH7VJTge/KIc/IJUGJxpWwAVY5bOaJub6z9pN2eb0ypAbVRITBWlzDXdUyP3aenREjFSemHCGdyMZh8xN1erZA4kMKOlN8qOizC0QPkw+dbKzMJUWSIhK/jYP5czPkZq3APN1EsFrIMv3FpsktPB4wuS+oK4oxzxViY3P9A/DxJhV7rc7rFLODAfRTHvLrfOHOPLrtylb8Xm8v1g5hLLEM5exZ/JL+s+NZkUA0a08dI+q1Wku1rxLhYyWHOamNSsHiq6GkJ45lviGoSYRsH7orO7VW3sBLuK+FjrI8zfrsTh7eeaaoFLV3c201HurZrhAWhQquKyIwuatIhG9ptHC3Pxkik7JMsJw== bob@personal-2026
+          '';
+        in
+        {
+          "github.com" = lib.hm.dag.entryBefore [ "*" ] {
+            User = "git";
+            # TODO: drop github_ed25519 once the Bitwarden key works everywhere.
+            IdentityFile = [
+              "${personalSshPublicKey}"
+              "~/.ssh/github_ed25519"
+            ];
+            IdentityAgent = "~/.bitwarden-ssh-agent.sock";
+            IdentitiesOnly = true;
+            KexAlgorithms = "mlkem768x25519-sha256,sntrup761x25519-sha512";
+          };
+          "gist.github.com" = lib.hm.dag.entryBefore [ "*" ] {
+            User = "git";
+            IdentityFile = [
+              "${personalSshPublicKey}"
+              "~/.ssh/github_ed25519"
+            ];
+            IdentityAgent = "~/.bitwarden-ssh-agent.sock";
+            IdentitiesOnly = true;
+          };
+          # Personal cluster: rpi1, rpi2 (over WireGuard) and forge.
+          "rpi1 rpi2 192.168.1.6 10.100.0.1 10.100.0.2 192.168.1.17" = lib.hm.dag.entryBefore [ "*" ] {
+            # TODO: drop id_ed25519 once the Bitwarden key works everywhere.
+            IdentityFile = [
+              "${personalSshPublicKey}"
+              "~/.ssh/id_ed25519"
+            ];
+            IdentityAgent = "~/.bitwarden-ssh-agent.sock";
+            IdentitiesOnly = true;
+          };
+          "*".ServerAliveInterval = 180;
         };
-        "gist.github.com" = lib.hm.dag.entryBefore [ "*" ] {
-          User = "git";
-          IdentityFile = "~/.ssh/github_ed25519";
-        };
-        "*".ServerAliveInterval = 180;
-      };
     };
     programs.fzf = {
       enable = true;
