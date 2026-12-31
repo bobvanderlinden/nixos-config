@@ -718,7 +718,9 @@ in
       includes = [ { path = "${config.xdg.configHome}/git/local.inc"; } ];
 
       signing = {
-        key = "~/.ssh/github_ed25519.pub";
+        # TODO: create ~/.ssh/git_signing on nac44250 before switching there and
+        # add it to GitHub as a signing key. Commits fail without it.
+        key = "~/.ssh/git_signing.pub";
         signByDefault = true;
         format = "ssh";
       };
